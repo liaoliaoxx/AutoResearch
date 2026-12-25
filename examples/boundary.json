@@ -1,0 +1,17 @@
+{
+  "id": "boundary",
+  "card": "median",
+  "script": "probe.py",
+  "data": "symmetric.jsonl",
+  "metric": "Mean absolute error",
+  "guard": "每个对象的读数数量",
+  "direction": "min",
+  "seed": 17,
+  "min_gain": 0.05,
+  "max_extra": 0,
+  "scope": "教学合成数据，去除极端读数，每组三项误差之和恰好为零，专门构造的边界反例。",
+  "baseline": "三次取均值",
+  "change": "同三次取中位数",
+  "stop": "增益未超过 0.05 或多用了读数就不扩大。",
+  "parent": "spikes"
+}

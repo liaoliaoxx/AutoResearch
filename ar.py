@@ -1,0 +1,144 @@
+"""AutoResearch · local research desk"""
+
+import argparse
+import csv
+import json
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
+from pathlib import Path
+from xml.etree.ElementTree import ParseError
+
+from lab import model, papers, probe
+from lab.core import HOME, Study, check, clean, encode, records, slug
+
+
+def arguments():
+    parser = argparse.ArgumentParser(
+        description="python3 ar.py <课题ID> <动作>；列出课题用 python3 ar.py list"
+    )
+    parser.add_argument("study")
+    sub = parser.add_subparsers(dest="action", required=True)
+    p = sub.add_parser("init", help="建立课题及预算")
+    p.add_argument("topic")
+    p.add_argument("--runs", type=int, default=5)
+    p.add_argument("--seconds", type=int, default=60)
+    p.add_argument("--calls", type=int, default=0)
+    p = sub.add_parser("budget", help="按已批准的研究计划调整累计上限")
+    p.add_argument("reason")
+    for name in ("calls", "runs", "seconds"):
+        p.add_argument("--" + name, type=int)
+    sub.add_parser("tech").add_argument("query", nargs="?", default="")
+    for name in ("status", "report", "history"):
+        sub.add_parser(name)
+    for name in ("import", "card", "run"):
+        sub.add_parser(name).add_argument("file", type=Path)
+    p = sub.add_parser("search")
+    p.add_argument("query")
+    p.add_argument("--via", choices=["local", "crossref", "arxiv"], default="local")
+    p.add_argument("--limit", type=int, default=10)
+    p = sub.add_parser("clean")
+    p.add_argument("file")
+    p.add_argument("output")
+    p.add_argument("--key", default="id")
+    for name in ("audit", "show"):
+        sub.add_parser(name).add_argument("id")
+    p = sub.add_parser("decide")
+    p.add_argument("decision", choices=["继续", "收窄", "补证", "放弃", "修复", "重审"])
+    p.add_argument("reason")
+    p.add_argument("next")
+    p.add_argument("--run")
+    p = sub.add_parser("api")
+    p.add_argument("file")
+    p.add_argument("--model", required=True)
+    p.add_argument("--mode", choices=model.ROLES, default="review")
+    p.add_argument("--tokens", type=int, default=800)
+    p.add_argument("--send", action="store_true")
+    return parser.parse_args()
+
+
+def execute(s, a):
+    op = a.action
+    if op in ("status", "init"):
+        return s.status()
+    if op == "budget":
+        return s.budget(a)
+    if op == "tech":
+        return [c for c in s.events("card") if a.query.casefold() in encode(c).casefold()]
+    if op == "import":
+        return papers.add(s, records(a.file), "local", str(a.file))
+    if op == "search":
+        check(a.limit > 0, "limit 必须为正")
+        if a.via == "local":
+            return papers.find(s, a.query)[: a.limit]
+        ids = papers.add(s, papers.query(a.via, a.query, a.limit), a.via, a.query)
+        return [
+            dict(s.db.execute("SELECT * FROM papers WHERE id=?", (i,)).fetchone())
+            for i in ids
+        ]
+    if op == "card":
+        return papers.card(s, json.loads(a.file.read_bytes()))
+    if op == "clean":
+        res = clean(a.file, a.output, a.key)
+        s.log("clean", source=a.file, target=a.output, **res)
+        return res
+    if op == "run":
+        return probe.run(s, a.file)
+    if op == "audit":
+        return probe.audit(s, a.id)
+    if op == "show":
+        job = s.job(slug(a.id))
+        check(job, "未知任务")
+        job["data"] = json.loads(job["data"])
+        return job
+    if op == "api":
+        return model.batch(s, a)
+    if op == "decide":
+        check(a.reason.strip() and a.next.strip(), "需要理由和下一步")
+        if a.run:
+            probe.audit(s, a.run)
+        s.log("decision", choice=a.decision, reason=a.reason, next=a.next, run=a.run)
+        return s.status()
+    if op == "history":
+        return [
+            dict(seq=r["seq"], time=r["time"], kind=r["kind"], data=json.loads(r["body"]))
+            for r in s.db.execute("SELECT * FROM ledger ORDER BY seq")
+        ]
+    if op == "report":
+        return probe.report(s)
+    raise ValueError(op)
+
+
+def main():
+    if sys.argv[1:] == ["list"]:
+        print(encode(sorted(p.parent.name for p in HOME.glob("*/study.sqlite"))))
+        return
+    args = arguments()
+    s = Study(args.study, args if args.action == "init" else None)
+    with closing(s.db):
+        try:
+            result = execute(s, args)
+            s.db.commit()
+        finally:
+            s.db.rollback()
+            s.snapshot()
+        print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (
+        ValueError,
+        OSError,
+        sqlite3.Error,
+        subprocess.SubprocessError,
+        ParseError,
+        TypeError,
+        KeyError,
+        IndexError,
+        OverflowError,
+        csv.Error,
+    ) as e:
+        sys.exit(f"未完成 · {e}")

@@ -1,0 +1,108 @@
+# AutoResearch · 个人科研工作台
+
+用自然语言向 Codex 描述研究兴趣，得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
+
+## 在 Codex 中启动
+
+在 Codex 打开解压后的 **AutoResearch 根目录**，新开会话。项目自带 [AGENTS.md](AGENTS.md) 和 [科研 Skill](.agents/skills/autoresearch/SKILL.md)。无需向系统目录复制文件。可直接发下面这段。
+
+> 用 $autoresearch 新建课题 exploration。只考虑低预算的 Agent 或强化学习研究，从零开始，不引用其他项目。先检索公开论文和可重现实验资源，给我最值得核实的失败条件、相反解释、最接近工作和最便宜的反证实验。如果没有合格候选，说明排除原因。先到立项报告为止，不调用付费 API。
+
+也可以分开使用。
+
+| 想做什么 | 可以直接发给 Codex 的话 |
+|---|---|
+| 从论文出发 | 读我指定的这篇论文，定位它的核心操作和假设。跨领域找可迁移方法，再回原领域查重，把证据写进技术卡。 |
+| 先学流程 | 运行离线演示，给我讲解为什么第一次成功以后还要做第二个实验。 |
+| 继续旧会话 | 恢复 exploration，先核对最近决策和预算，沿上次未解决的问题继续，不重复运行已完成的实验。 |
+| 执行小试 | 根据已确认的技术卡，只做一个本地 CPU 配对实验，先审查协议和脚本。记录负结果，生成统计图，判断该扩大还是停止。 |
+| 写作与复核 | 重算报告，按主张逐条核对证据。写一版中文论文提纲，列出最可能被审稿人推翻的归因。 |
+
+如果当前会话没有列出技能，可以直接要求“按仓库 AGENTS.md 和 .agents/skills/autoresearch/SKILL.md 执行”。从父目录打开时请指定项目路径。助手承担原文阅读、问题发现、创新性判断、实验设计、归因、写作和评审。命令行单独运行只完成明确的本地或网络操作。
+
+## 一分钟离线演示
+
+在项目根目录执行以下命令，或交给 Codex。
+
+```sh
+python3 demo.py
+```
+
+演示会建立临时教学课题，导入模拟文献，检索并登记技术卡，运行两个各有 12 个对象的合成试验，复核原始结果，再输出含图表的 report.md。每次使用单独的 `demo-output/offline-*/lesson/`，正式研究列表保持不变。
+
+| 刻意构造的条件 | 均值的绝对误差均值 | 中位数的绝对误差均值 | 方向校正增益 |
+|---|---:|---:|---:|
+| 三次测量中一次是极端值 | 4.5 | 1 | +3.5 |
+| 三个测量误差之和为零 | 0 | 1 | −1 |
+
+构造第二组是为了推翻“中位数总是更好”。这里的数字只验证工具行为，不能说明真实任务的效果。输入、技术卡、协议、实现都在 [examples](examples/)。
+
+## 研究记录如何保存
+
+```text
+projects/<课题ID>/
+  study.sqlite      文献、技术、研究事件、预算、请求和实验索引
+  progress.md       每次操作后重新生成的状态与历史
+  brief.md          Codex 根据研究目标编写
+  proposal.md       最近邻比较、选择依据、反证实验或停止原因
+  runs/<运行ID>/    协议、脚本快照、配对输入输出、错误日志、统计和 SVG
+  report.md         执行 report 时复算和生成的证据清单
+  claims.md         Codex 写作前整理的主张与证据
+  paper.md          用户要求写作时由 Codex 生成的论文或提纲
+```
+
+笔记可另存 notes.md。每个课题有独立的库，跨课题复用应明确选择来源，读取 `tech` 后连同原文记录一并迁移。备份请在命令结束后复制整个课题目录。日志与数据库以明文保存在本机。根目录的 .gitignore 默认排除研究数据、演示输出与 .env，分享前仍须核对文件列表。用环境变量 `AR_HOME` 可以另选数据根目录。
+
+## 命令行速查
+
+以下命令供调试和复现，日常可以让 Codex 代为执行。用 `python3 ar.py 课题ID 动作 --help` 查看参数。ID 可用中文、英文、数字、下划线和短横线。
+
+```sh
+python3 ar.py list
+python3 ar.py exploration init "低预算机器学习研究" --runs 5 --seconds 60 --calls 0
+python3 ar.py exploration status
+python3 ar.py exploration search "robust"
+python3 ar.py exploration tech
+python3 ar.py exploration history
+python3 ar.py exploration decide 补证 "现有摘要无法确认可用标签" "定位原文实验协议"
+python3 ar.py exploration report
+```
+
+**文献**　search 默认在本课题内按子串检索。添加 --via 才向公共文献接口发送查询词。不要用私有日志或内部名称做公开查询。在线接口返回题名、链接和可用摘要，正文需要另行阅读。不同版本和不同库的同文记录要人工核对。同一规范化 URL 自动去重，标题冲突会中止导入。
+
+```sh
+python3 ar.py exploration search 'ti:"policy optimization"' --via arxiv --limit 5
+python3 ar.py exploration search 'policy optimization' --via crossref --limit 5
+```
+
+[arXiv 查询语法](https://info.arxiv.org/help/api/user-manual.html) 支持字段查询。[Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) 用于查 DOI 及相关条目，相关性排序不保证首条就是目标论文。接口可能限流，查询失败时保留已有记录，必要时从本地导入。
+
+**自备数据**　以下路径是待创建的真实课题文件。字段和统计口径见 [实验与数据接口](docs/protocol.md)。
+
+```sh
+python3 ar.py exploration import projects/exploration/papers.jsonl
+python3 ar.py exploration card projects/exploration/card.json
+python3 ar.py exploration tech '可靠性'
+python3 ar.py exploration clean projects/exploration/raw.csv projects/exploration/tasks.jsonl
+python3 ar.py exploration run projects/exploration/pilot.json
+python3 ar.py exploration audit pilot
+python3 ar.py exploration show pilot
+python3 ar.py exploration decide 收窄 "仅在条件 C 观察到差异" "补一个边界样本" --run pilot
+python3 ar.py exploration report
+```
+
+**资源和授权**　默认一个课题累计最多启动 5 次本地实验，单次脚本超时 60 秒，模型调用额度为 0。按授权可以用 `budget '调整理由' --runs 8 --seconds 90` 调整累计上限。运行前预占额度，即使失败或中断也计入。预算按工具任务计数，不会阻止任意脚本直接访问设备或网络。只运行审查过的可信脚本。
+
+**可选模型**　提供抽取、交叉评审和逐条预测，支持小批量顺序处理、请求预览与已成功项跳过。默认只预览，不读取密钥。详见 [模型 API 与费用控制](docs/model.md)。
+
+```sh
+python3 ar.py exploration api examples/api.jsonl --model preview --mode review
+```
+
+## 开发与验证
+
+```sh
+python3 -m unittest discover -s tests -v
+```
+
+测试使用临时目录，网络模型由模拟响应替代。核心实现包括 [研究账本](lab/core.py)、[文献库](lab/papers.py)、[配对实验](lab/probe.py) 和 [模型适配器](lab/model.py)。本版本面向个人、串行执行、小样本探索。没有常驻服务、定时任务、分布式训练或自动投稿。

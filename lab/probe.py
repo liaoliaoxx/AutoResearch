@@ -1,0 +1,287 @@
+"""Run a reviewed Python probe on matched tasks, then recheck the evidence from disk."""
+
+import html
+import json
+import os
+import random
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+from .core import check, digest, encode, number, records, required, slug, write
+
+
+def validate(p):
+    required(p, "id card script data metric guard scope baseline change stop")
+    slug(p["id"])
+    check(p.get("direction") in ("max", "min"), "direction 应为 max 或 min")
+    for k in ("max_extra", "min_gain"):
+        number(p.get(k))
+    check(p["min_gain"] >= 0, "min_gain 不可为负")
+    check(type(p.get("seed")) is int, "需要整数 seed")
+
+
+def index(rows):
+    result = {}
+    for row in rows:
+        required(row, "id")
+        name = row["id"]
+        check(name not in result, f"重复实验单位 {name}")
+        result[name] = row
+    check(len(result) >= 2, "至少需要两个独立实验单位")
+    return result
+
+
+def summarize(p, inputs, outputs):
+    source, paired = index(inputs), index(outputs)
+    check(source.keys() == paired.keys(), "输入和输出的任务集合不一致，不能排除失败任务")
+    values = {}
+    for k in ("base", "candidate", "cost_base", "cost_candidate"):
+        values[k] = [number(paired[i].get(k)) for i in sorted(source)]
+    a, b, c, d = values.values()
+    check(min(c + d) >= 0, "代价不能为负")
+    sign = 1 if p["direction"] == "max" else -1
+    delta = [sign * (y - x) for x, y in zip(a, b)]
+    mean = statistics.fmean
+    gain, extra = mean(delta), mean(d) - mean(c)
+    rng = random.Random(p["seed"])
+    boot = sorted(mean(rng.choices(delta, k=len(delta))) for _ in range(1000))
+    low, high = boot[24], boot[974]
+    if extra > p["max_extra"]:
+        verdict = "超过代价上限"
+    elif high < p["min_gain"]:
+        verdict = "未达到预设增益"
+    elif low > p["min_gain"]:
+        verdict = "值得独立复验"
+    else:
+        verdict = "证据不足"
+    return dict(
+        n=len(delta),
+        base=mean(a),
+        candidate=mean(b),
+        gain=gain,
+        interval=[low, high],
+        extra=extra,
+        cost_base=mean(c),
+        cost_candidate=mean(d),
+        verdict=verdict,
+        wins=sum(v > 0 for v in delta),
+        ties=delta.count(0),
+        losses=sum(v < 0 for v in delta),
+    )
+
+
+def plot(p, s):
+    labels = [
+        ("Baseline", s["base"], "#536783"),
+        ("Candidate", s["candidate"], "#007c72"),
+    ]
+    left = min(0, s["base"], s["candidate"])
+    span = max(0, s["base"], s["candidate"]) - left or 1
+
+    def x(v):
+        return 145 + 365 * (v - left) / span
+
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="660" height="205" viewBox="0 0 660 205">',
+        '<rect width="100%" height="100%" rx="12" fill="#f4f7fb"/>',
+        '<g font-family="sans-serif" fill="#152c43">',
+        f'<text x="22" y="32" font-size="17">{html.escape(p["metric"][:40])} · n = {s["n"]}</text>',
+    ]
+    for y, (label, v, color) in zip([60, 112], labels):
+        parts.append(
+            f'<text x="22" y="{y + 20}">{label}</text>'
+            f'<rect x="{min(x(0), x(v))}" y="{y}" width="{abs(x(v) - x(0))}" height="28" rx="3" fill="{color}"/>'
+            f'<text x="530" y="{y + 20}">{v:.5g}</text>'
+        )
+    parts.append(
+        f'<text x="22" y="180">Gain {s["gain"]:+.5g}    ·    Paired 95% CI [{s["interval"][0]:.5g}, {s["interval"][1]:.5g}]</text></g></svg>'
+    )
+    return "\n".join(parts)
+
+
+def hashes(folder):
+    return {
+        name: digest((folder / name).read_bytes())
+        for name in ("protocol.json", "probe.py", "input.jsonl", "pairs.jsonl")
+    }
+
+
+def compute(folder):
+    return summarize(
+        json.loads((folder / "protocol.json").read_text(encoding="utf8")),
+        records(folder / "input.jsonl"),
+        records(folder / "pairs.jsonl"),
+    )
+
+
+def run(study, path):
+    path = Path(path).resolve()
+    raw = path.read_bytes()
+    p = json.loads(raw)
+    validate(p)
+    jid = slug(p["id"])
+    check(
+        any(x["id"] == p["card"] for x in study.events("card")),
+        "需先提交所引用的研究卡",
+    )
+    if "parent" in p:
+        audit(study, p["parent"])
+    data = records(path.parent / p["data"])
+    index(data)
+    payload = "".join(encode(row) + "\n" for row in data).encode()
+    script = (path.parent / p["script"]).read_bytes()
+    meta = dict(
+        protocol=digest(raw),
+        script=digest(script),
+        input=digest(payload),
+        python=sys.version.split()[0],
+        timeout=study.config["seconds"],
+    )
+    folder = study.dir / "runs" / jid
+    check(not folder.exists(), "已有同名实验目录，请检查旧记录")
+    study.reserve(jid, "runs", meta)
+    try:
+        folder.mkdir()
+        (folder / "protocol.json").write_bytes(raw)
+        (folder / "probe.py").write_bytes(script)
+        (folder / "input.jsonl").write_bytes(payload)
+        env = {
+            "PATH": os.defpath,
+            "PYTHONIOENCODING": "utf-8",
+            "AR_SEED": str(p["seed"]),
+        }
+        with (
+            (folder / "pairs.jsonl").open("wb") as out,
+            (folder / "stderr.log").open("wb") as err,
+        ):
+            result = subprocess.run(
+                [sys.executable, "-I", "probe.py", "input.jsonl"],
+                cwd=folder,
+                check=False,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=err,
+                timeout=meta["timeout"],
+            )
+        check(result.returncode == 0, f"执行失败，详见 {folder}/stderr.log")
+        h = hashes(folder)
+        check(
+            [h[k] for k in ("protocol.json", "probe.py", "input.jsonl")]
+            == [meta[k] for k in ("protocol", "script", "input")],
+            "运行期间协议、代码或输入被修改",
+        )
+        summary = compute(folder)
+        meta.update(hashes=h, summary=summary)
+        write(folder / "summary.json", encode(summary) + "\n")
+        write(folder / "comparison.svg", plot(p, summary))
+        study.finish(jid, "ok", meta)
+        return summary
+    except Exception as exc:
+        study.finish(jid, "failed", dict(meta, error=str(exc)))
+        raise
+
+
+def audit(study, jid):
+    job = study.job(slug(jid))
+    check(job and job["state"] == "ok" and job["kind"] == "runs", "引用的实验未成功完成")
+    folder = study.dir / "runs" / jid
+    meta = json.loads(job["data"])
+    check(hashes(folder) == meta["hashes"], f"{jid} 文件已改变，停止引用")
+    summary = compute(folder)
+    check(
+        summary
+        == meta["summary"]
+        == json.loads((folder / "summary.json").read_text(encoding="utf8")),
+        f"{jid} 重算不一致",
+    )
+    p = json.loads((folder / "protocol.json").read_bytes())
+    check(
+        plot(p, summary) == (folder / "comparison.svg").read_text(encoding="utf8"),
+        "图表已改变",
+    )
+    return p, summary
+
+
+def report(study):
+    lines = [
+        "# " + study.config["topic"],
+        "",
+        "自动生成的证据清单，解释和论文正文另存。",
+        "",
+    ]
+    for c in study.events("card"):
+        paper = study.db.execute(
+            "SELECT * FROM papers WHERE id=?", (c["paper"],)
+        ).fetchone()
+        lines += [
+            f"## 假设 · {c['id']}",
+            "",
+            c["question"],
+            "",
+            f"- 来源　{paper['title']} · {paper['url']} · {c['location']} · {c['depth']}",
+            "- 可借操作　" + c["mechanism"],
+            "- 成立条件　" + c["assumption"],
+            "- 失效边界　" + c["failure"],
+            "- 迁移设想　" + c["adaptation"],
+            "- 验证计划　" + c["test"],
+            "- 竞争解释　" + c["rival"],
+            "- 放弃条件　" + c["stop"],
+            "",
+        ]
+        for ref in c.get("references", []):
+            source = study.db.execute(
+                "SELECT * FROM papers WHERE id=?", (ref["paper"],)
+            ).fetchone()
+            lines += [
+                f"- {ref['role']}　{source['title']} · {source['url']} · {ref['location']}"
+            ]
+        lines += [""]
+    lines += ["## 实验与反例", ""]
+    completed = 0
+    for job in study.status()["jobs"]:
+        if job["kind"] != "runs":
+            continue
+        jid = job["id"]
+        if job["state"] != "ok":
+            lines += [f"- {jid} · {job['state']} · 无有效测量", ""]
+            continue
+        p, s = audit(study, jid)
+        completed += 1
+        lo, hi = s["interval"]
+        lines += [
+            f"### {jid} · {p['card']} · {s['verdict']}",
+            "",
+            p["scope"],
+            "",
+            f"{p['baseline']} → {p['change']}。主指标 {p['metric']}（{p['direction']}）。",
+            "",
+            "|配对数|基线|候选|方向校正增益|95% 配对自助区间|胜 / 平 / 负|",
+            "|---:|---:|---:|---:|---:|---:|",
+            f"|{s['n']}|{s['base']:.6g}|{s['candidate']:.6g}|{s['gain']:+.6g}|[{lo:.6g}, {hi:.6g}]|{s['wins']} / {s['ties']} / {s['losses']}|",
+            "",
+            f"{p['guard']} 均值变化 {s['extra']:+.6g}，上限 {p['max_extra']}。最低目标增益 {p['min_gain']}。",
+            "",
+            f"![均值比较](runs/{jid}/comparison.svg)",
+            "",
+            f"[协议](runs/{jid}/protocol.json) · [配对明细](runs/{jid}/pairs.jsonl) · [实现](runs/{jid}/probe.py)",
+            "",
+        ]
+    if not completed:
+        lines += ["暂无可报告的实验数据。", ""]
+    lines += [
+        "按独立任务配对重采样 1000 次。区间只用于探索，不能据此证明机制或外推。",
+        "",
+        "## 研究者决策",
+        "",
+    ]
+    for item in study.events("decision"):
+        suffix = f"（{item['run']}）" if item.get("run") else ""
+        lines += [
+            f"- **{item['choice']}**{suffix}　{item['reason']}。下一步，{item['next']}。"
+        ]
+    path = study.dir / "report.md"
+    write(path, "\n".join(lines) + "\n")
+    return str(path)

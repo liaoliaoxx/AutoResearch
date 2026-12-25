@@ -1,0 +1,12 @@
+{"id":"s0","target":10,"readings":[9,11,2]}
+{"id":"s1","target":11,"readings":[10,12,20]}
+{"id":"s2","target":12,"readings":[11,13,2]}
+{"id":"s3","target":13,"readings":[12,14,24]}
+{"id":"s4","target":14,"readings":[13,15,2]}
+{"id":"s5","target":15,"readings":[14,16,28]}
+{"id":"s6","target":16,"readings":[15,17,2]}
+{"id":"s7","target":17,"readings":[16,18,32]}
+{"id":"s8","target":18,"readings":[17,19,2]}
+{"id":"s9","target":19,"readings":[18,20,36]}
+{"id":"s10","target":20,"readings":[19,21,2]}
+{"id":"s11","target":21,"readings":[20,22,40]}
