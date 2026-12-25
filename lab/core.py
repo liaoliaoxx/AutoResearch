@@ -190,6 +190,7 @@ class Study:
         ).fetchone()[0]
 
     def status(self):
+        plans = self.events("route")
         decisions = self.events("decision")
         return dict(
             project=self.dir.name,
@@ -197,12 +198,17 @@ class Study:
             timeout=self.config["seconds"],
             papers=self.db.execute("SELECT count(*) FROM papers").fetchone()[0],
             cards=len(self.events("card")),
+            last_route=plans[-1] if plans else None,
             last_decision=decisions[-1] if decisions else None,
             remaining={k: self.config[k] - self.count(k) for k in ("runs", "calls")},
             jobs=[dict(r) for r in self.db.execute("SELECT id,kind,state FROM jobs")],
         )
 
     def snapshot(self):
+        from . import routes
+
+        status = self.status()
+        plan = status.pop("last_route")
         lines = [
             "# " + self.config["topic"],
             "",
@@ -210,7 +216,7 @@ class Study:
             "",
             "## 当前进度",
             "",
-            encode(self.status()),
+            encode(status),
             "",
             "## 研究历史",
             "",
@@ -226,11 +232,13 @@ class Study:
                 d["next"],
                 "",
             ]
+        if plan:
+            lines[-2:-2] = ["## 最近选择的基线", "", *routes.lines(plan)]
         for r in self.db.execute("SELECT * FROM ledger ORDER BY seq"):
             lines += [f"- {r['seq']} · {r['time']} · {r['kind']}　{r['body']}"]
         lines += ["", "## 文献索引", ""]
         for r in self.db.execute("SELECT * FROM papers ORDER BY id"):
-            lines += [f"- {r['id']} · {r['title']} · {r['url']}"]
+            lines += [f"- {r['id']} · {r['url']}"]
         write(self.dir / "progress.md", "\n".join(lines) + "\n")
 
 

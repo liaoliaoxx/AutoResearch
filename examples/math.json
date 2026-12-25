@@ -1,0 +1,8 @@
+{
+  "baseline": "三次取均值",
+  "formula": "m = (x1 + x2 + x3) / 3",
+  "assumption": "每个读数对结果的影响都可以不受限制。",
+  "counterexample": "固定前两次读数，第三次增加 t，均值偏移 t/3，可以任意大。",
+  "correction": "用绝对误差和的最小化解取中位数，至多一个异常时结果夹在两个正常值之间。",
+  "pilots": {"math": "cpu"}
+}

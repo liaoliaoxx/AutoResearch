@@ -1,4 +1,4 @@
 interface:
   display_name: "AutoResearch 科研助手"
-  short_description: "从模糊研究方向发现可验证问题，迁移文献技术，低成本实验并跟踪证据"
-  default_prompt: "使用 $autoresearch 从我的研究兴趣出发，先调研公开资料并提出可推翻假设的低成本实验。"
+  short_description: "根据算法基线选择跨域迁移、数学修正或效率优化路径并做低成本验证"
+  default_prompt: "使用 $autoresearch 核对我的基线，自动比较三条科研路径并设计最低成本的反证实验。"

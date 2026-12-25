@@ -1,0 +1,6 @@
+{"id":"t1","ranked":["a","a","b"],"needed":["b"]}
+{"id":"t2","ranked":["a","a","b"],"needed":["a","b"]}
+{"id":"t3","ranked":["b","b","a"],"needed":["a","b"]}
+{"id":"t4","ranked":["c","c","d"],"needed":["c"]}
+{"id":"t5","ranked":["x","x","y"],"needed":["y"]}
+{"id":"t6","ranked":["d","d","c"],"needed":["d","c"]}

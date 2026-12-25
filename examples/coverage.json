@@ -1,0 +1,17 @@
+{
+  "id": "coverage",
+  "card": "coverage",
+  "baseline": "按预排序保留前两个词元的剪枝算法",
+  "change": "保留前三个，再去重",
+  "script": "coverage.py",
+  "data": "coverage.jsonl",
+  "metric": "信息覆盖率",
+  "guard": "下游词元数",
+  "scope": "人为构造的重复序列，仅统计下游长度，未测去重开销或模型质量。",
+  "direction": "max",
+  "min_gain": 0.05,
+  "max_extra": 0,
+  "seed": 12,
+  "stop": "若组合下游长度更大或未保住质量则停止。",
+  "factorial": {"relax":"多保留一项","saving":"仅去重","max_loss":0}
+}

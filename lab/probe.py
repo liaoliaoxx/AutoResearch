@@ -9,12 +9,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import routes, tradeoff
 from .core import check, digest, encode, number, records, required, slug, write
 
 
 def validate(p):
     required(p, "id card script data metric guard scope baseline change stop")
     slug(p["id"])
+    if "factorial" in p:
+        tradeoff.validate(p["factorial"])
     check(p.get("direction") in ("max", "min"), "direction 应为 max 或 min")
     for k in ("max_extra", "min_gain"):
         number(p.get(k))
@@ -56,7 +59,7 @@ def summarize(p, inputs, outputs):
         verdict = "值得独立复验"
     else:
         verdict = "证据不足"
-    return dict(
+    summary = dict(
         n=len(delta),
         base=mean(a),
         candidate=mean(b),
@@ -70,6 +73,12 @@ def summarize(p, inputs, outputs):
         ties=delta.count(0),
         losses=sum(v < 0 for v in delta),
     )
+    if "factorial" in p:
+        comparison = tradeoff.compare(p, outputs, summary)
+        summary["four_way"] = comparison
+        if comparison["issues"] and verdict == "值得独立复验":
+            summary["verdict"] = "四组对照未通过"
+    return summary
 
 
 def plot(p, s):
@@ -122,10 +131,8 @@ def run(study, path):
     p = json.loads(raw)
     validate(p)
     jid = slug(p["id"])
-    check(
-        any(x["id"] == p["card"] for x in study.events("card")),
-        "需先提交所引用的研究卡",
-    )
+    card = next((x for x in study.events("card") if x["id"] == p["card"]), None)
+    check(card, "需先提交所引用的研究卡")
     if "parent" in p:
         audit(study, p["parent"])
     data = records(path.parent / p["data"])
@@ -141,6 +148,8 @@ def run(study, path):
     )
     folder = study.dir / "runs" / jid
     check(not folder.exists(), "已有同名实验目录，请检查旧记录")
+    with study.db:
+        meta["route"] = routes.for_run(study, p["baseline"], card)
     study.reserve(jid, "runs", meta)
     try:
         folder.mkdir()
@@ -212,6 +221,11 @@ def report(study):
         "自动生成的证据清单，解释和论文正文另存。",
         "",
     ]
+    plans = {x["id"]: x for x in study.events("route")}
+    if plans:
+        lines += ["## 基线与路径选择", ""]
+        for plan in plans.values():
+            lines += routes.lines(plan)
     for c in study.events("card"):
         paper = study.db.execute(
             "SELECT * FROM papers WHERE id=?", (c["paper"],)
@@ -221,7 +235,7 @@ def report(study):
             "",
             c["question"],
             "",
-            f"- 来源　{paper['title']} · {paper['url']} · {c['location']} · {c['depth']}",
+            f"- 来源　{paper['id']} · {paper['url']} · {c['location']} · {c['depth']}",
             "- 可借操作　" + c["mechanism"],
             "- 成立条件　" + c["assumption"],
             "- 失效边界　" + c["failure"],
@@ -236,7 +250,7 @@ def report(study):
                 "SELECT * FROM papers WHERE id=?", (ref["paper"],)
             ).fetchone()
             lines += [
-                f"- {ref['role']}　{source['title']} · {source['url']} · {ref['location']}"
+                f"- {ref['role']}　{source['id']} · {source['url']} · {ref['location']}"
             ]
         lines += [""]
     lines += ["## 实验与反例", ""]
@@ -249,12 +263,13 @@ def report(study):
             lines += [f"- {jid} · {job['state']} · 无有效测量", ""]
             continue
         p, s = audit(study, jid)
+        selected = json.loads(study.job(jid)["data"]).get("route", "旧版未记录")
         completed += 1
         lo, hi = s["interval"]
         lines += [
             f"### {jid} · {p['card']} · {s['verdict']}",
             "",
-            p["scope"],
+            f"路径记录 {selected}。{p['scope']}",
             "",
             f"{p['baseline']} → {p['change']}。主指标 {p['metric']}（{p['direction']}）。",
             "",
@@ -269,6 +284,8 @@ def report(study):
             f"[协议](runs/{jid}/protocol.json) · [配对明细](runs/{jid}/pairs.jsonl) · [实现](runs/{jid}/probe.py)",
             "",
         ]
+        if "four_way" in s:
+            lines.extend(tradeoff.lines(p, s["four_way"]))
     if not completed:
         lines += ["暂无可报告的实验数据。", ""]
     lines += [

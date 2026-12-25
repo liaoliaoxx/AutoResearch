@@ -1,0 +1,9 @@
+{
+  "baseline": "按预排序保留前两个词元的剪枝算法",
+  "level": "algorithm",
+  "knob": "把保留数从 2 增到 3",
+  "quality": "必需信息全部覆盖的比例",
+  "cost": "每个样本进入昂贵阶段的词元个数",
+  "saving": "进入昂贵阶段之前去除内容完全重复的项",
+  "pilots": {"efficiency": "cpu"}
+}

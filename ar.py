@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from lab import model, papers, probe
+from lab import model, papers, probe, routes
 from lab.core import HOME, Study, check, clean, encode, records, slug
 
 
@@ -25,6 +25,10 @@ def arguments():
     p.add_argument("--runs", type=int, default=5)
     p.add_argument("--seconds", type=int, default=60)
     p.add_argument("--calls", type=int, default=0)
+    p = sub.add_parser("route", help="选择基线并自动匹配科研路径")
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("baseline", nargs="?", help="基线的操作与约束")
+    source.add_argument("--file", type=Path, help="结构化基线画像 JSON")
     p = sub.add_parser("budget", help="按已批准的研究计划调整累计上限")
     p.add_argument("reason")
     for name in ("calls", "runs", "seconds"):
@@ -62,6 +66,9 @@ def execute(s, a):
     op = a.action
     if op in ("status", "init"):
         return s.status()
+    if op == "route":
+        profile = json.loads(a.file.read_bytes()) if a.file else a.baseline
+        return routes.select(s, profile)
     if op == "budget":
         return s.budget(a)
     if op == "tech":

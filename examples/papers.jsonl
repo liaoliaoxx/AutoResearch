@@ -1,1 +1,2 @@
 {"title":"教学样例 · 三次测量的稳健估计（非论文）","url":"example://robust/median","abstract":"三次读数排序，取中间值。它对一个极端读数不敏感，当两次读数都偏向一侧时仍会产生偏差。"}
+{"title": "演示材料 02", "url": "example://coverage/topk", "abstract": "固定保留数，检查集合覆盖率和下游词元数。"}

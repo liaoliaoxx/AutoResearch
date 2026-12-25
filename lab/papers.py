@@ -116,5 +116,11 @@ def card(study, r):
             ).fetchone(),
             "关联文献未登记",
         )
+    check("route" not in r, "route 为程序生成字段")
+    if "baseline" in r:
+        from . import routes
+
+        plan = routes.resolve(study, r["baseline"])
+        r = dict(r, baseline=plan["profile"]["baseline"], route=plan["id"])
     study.log("card", **r)
     return r

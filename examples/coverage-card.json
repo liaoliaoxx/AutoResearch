@@ -1,0 +1,15 @@
+{
+  "id":"coverage",
+  "baseline":"按预排序保留前两个词元的剪枝算法",
+  "paper":"pcac10cbb82df",
+  "depth":"example",
+  "location":"examples/coverage.py 中四种组合（合成示范）",
+  "mechanism":"扩大候选集合后移除重复项。",
+  "assumption":"重复项对集合覆盖没有额外贡献。",
+  "failure":"没有重复项时无法回收新增位置。",
+  "adaptation":"把去重放在代价较高的步骤之前。",
+  "question":"相同下游长度能否覆盖更多必需信息？",
+  "rival":"仅去重就足够。",
+  "test":"同一批序列上执行四组比较。",
+  "stop":"组合被仅去重支配就停止。"
+}
