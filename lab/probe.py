@@ -16,6 +16,9 @@ from .core import check, digest, encode, number, records, required, slug, write
 def validate(p):
     required(p, "id card script data metric guard scope baseline change stop")
     slug(p["id"])
+    check(
+        type(p.get("require_same_output", False)) is bool, "require_same_output 应为布尔值"
+    )
     if "factorial" in p:
         tradeoff.validate(p["factorial"])
     check(p.get("direction") in ("max", "min"), "direction 应为 max 或 min")
@@ -34,6 +37,32 @@ def index(rows):
         result[name] = row
     check(len(result) >= 2, "至少需要两个独立实验单位")
     return result
+
+
+def compare_answers(paired):
+    changes = 0
+    total = 0
+    for task, row in paired.items():
+        answers = []
+        for key in ("base_answer", "candidate_answer"):
+            check(key in row, f"{task} 缺少 {key}")
+            value = row[key]
+            seq = value if isinstance(value, list) else [value]
+            check(
+                seq and all(x is None or isinstance(x, str) for x in seq),
+                f"{task} 的 {key} 需为字符串、null 或相应的非空数组",
+            )
+            answers.append(seq)
+        a, b = answers
+        check(
+            isinstance(row["base_answer"], list)
+            == isinstance(row["candidate_answer"], list)
+            and len(a) == len(b),
+            f"{task} 配对答案结构不一致",
+        )
+        changes += sum(x != y for x, y in zip(a, b))
+        total += len(a)
+    return {"compared": total, "changed": changes}
 
 
 def summarize(p, inputs, outputs):
@@ -73,10 +102,14 @@ def summarize(p, inputs, outputs):
         ties=delta.count(0),
         losses=sum(v < 0 for v in delta),
     )
+    if p.get("require_same_output"):
+        summary["answers"] = compare_answers(paired)
+        if summary["answers"]["changed"]:
+            summary["verdict"] = "逐项输出不一致"
     if "factorial" in p:
         comparison = tradeoff.compare(p, outputs, summary)
         summary["four_way"] = comparison
-        if comparison["issues"] and verdict == "值得独立复验":
+        if comparison["issues"] and summary["verdict"] == "值得独立复验":
             summary["verdict"] = "四组对照未通过"
     return summary
 
@@ -284,6 +317,12 @@ def report(study):
             f"[协议](runs/{jid}/protocol.json) · [配对明细](runs/{jid}/pairs.jsonl) · [实现](runs/{jid}/probe.py)",
             "",
         ]
+        if "answers" in s:
+            counts = s["answers"]
+            lines += [
+                f"逐项输出核验　{counts['compared']} 对答案中有 {counts['changed']} 对不同。",
+                "",
+            ]
         if "four_way" in s:
             lines.extend(tradeoff.lines(p, s["four_way"]))
     if not completed:

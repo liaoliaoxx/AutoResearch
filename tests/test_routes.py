@@ -15,6 +15,51 @@ def example(name):
 
 
 class Matching(unittest.TestCase):
+    def test_no_train_and_structured_tie(self):
+        profile = {
+            **example("transfer"),
+            **example("math"),
+            "baseline": "方差",
+            "no_train": True,
+            "pilots": {"transfer": "train"},
+        }
+        self.assertIsNone(routes.match(profile)["primary"])
+        profile["pilots"]["math"] = "replay"
+        self.assertEqual(routes.match(profile)["primary"], "math")
+        profile["pilots"]["transfer"] = "replay"
+        self.assertEqual(routes.match(profile)["stage"], "待区分")
+        with self.assertRaises(ValueError):
+            routes.match(dict(profile, no_train="false"))
+
+    def test_answer_guard(self):
+        p = dict(example("spikes"), require_same_output=True)
+        rows = [
+            dict(
+                id=i,
+                base=3,
+                candidate=1,
+                cost_base=1,
+                cost_candidate=1,
+                base_answer=["a", None],
+                candidate_answer=["a", None],
+            )
+            for i in ("a", "b")
+        ]
+        s = probe.summarize(p, rows, rows)
+        self.assertEqual(s["answers"], dict(compared=4, changed=0))
+        self.assertEqual(s["n"], 2)
+        rows[0]["candidate_answer"] = [None, "a"]
+        self.assertEqual(probe.summarize(p, rows, rows)["verdict"], "逐项输出不一致")
+        for bad in ([], [1, 2], ["a"], "a"):
+            rows[0]["candidate_answer"] = bad
+            with self.assertRaises(ValueError):
+                probe.summarize(p, rows, rows)
+        del rows[0]["candidate_answer"]
+        with self.assertRaises(ValueError):
+            probe.summarize(p, rows, rows)
+        with self.assertRaises(ValueError):
+            probe.validate(dict(p, require_same_output=1))
+
     def test_examples(self):
         for k in routes.NAMES:
             plan = routes.match(example(k))

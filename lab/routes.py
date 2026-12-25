@@ -50,9 +50,11 @@ COSTS = ("cpu", "replay", "small", "train", "blocked")
 
 def match(profile):
     required(profile, "baseline")
-    allowed = {"baseline", "level", "pilots"}.union(*FIELDS.values())
+    allowed = {"baseline", "level", "pilots", "no_train"}.union(*FIELDS.values())
     check(not profile.keys() - allowed, "未知基线字段，请检查 routes.md")
-    for k in profile.keys() - {"pilots"}:
+    no_train = profile.get("no_train", False)
+    check(type(no_train) is bool, "no_train 应为布尔值")
+    for k in profile.keys() - {"pilots", "no_train"}:
         required(profile, k)
     level = profile.get("level", "unknown")
     check(
@@ -84,6 +86,8 @@ def match(profile):
         denied = None
         if pilot == "blocked":
             denied = "当前没有预算内可执行的验证"
+        elif no_train and pilot in (None, "train"):
+            denied = "首试需训练，超出免训练约束" if pilot else "需先确认首试可以免训练"
         elif k == "efficiency":
             if system:
                 denied = "纯系统实现不能作为算法效率基线"
@@ -130,7 +134,13 @@ def match(profile):
 
     def rank(row):
         cost = COSTS.index(row["pilot"]) if row["pilot"] else 2.5
-        return row["strength"], -cost, not row["missing"], row["signal"]
+        # Wording alone must not break a tie between documented mechanisms.
+        return (
+            row["strength"],
+            -cost,
+            not row["missing"],
+            row["strength"] == 1 and row["signal"],
+        )
 
     choices.sort(key=rank, reverse=True)
     top = choices[0]
