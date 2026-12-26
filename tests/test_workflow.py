@@ -49,6 +49,16 @@ class Flow(unittest.TestCase):
         self.cli("budget", "延长复核", "--runs", "3")
         self.assertEqual(self.cli("status")["remaining"]["runs"], 1)
 
+    def test_item_limit_audit_and_report(self):
+        p = json.loads((EX / "spikes.json").read_text())
+        p.update(script=str(EX / p["script"]), data=str(EX / p["data"]), max_item_cost=2)
+        file = self.home / "limit.json"
+        file.write_text(json.dumps(p))
+        result = self.cli("run", file)
+        self.assertEqual(result["verdict"], "候选逐项代价超限")
+        self.cli("audit", "spikes")
+        self.assertIn("超限 12 / 12", Path(self.cli("report")).read_text())
+
     def test_audit(self):
         self.cli("run", "examples/spikes.json")
         pair = self.home / "s/runs/spikes/pairs.jsonl"
@@ -154,6 +164,25 @@ class Flow(unittest.TestCase):
 
 
 class Units(unittest.TestCase):
+    def test_item_limit_independent_of_average(self):
+        rows = [
+            dict(id=str(i), base=2, candidate=1, cost_base=0.04, cost_candidate=c)
+            for i, c in enumerate((0.08, 0))
+        ]
+        p = json.loads((EX / "spikes.json").read_text())
+        self.assertNotIn("item_cost", probe.summarize(p, rows, rows))
+        for value in (-1, True, float("nan"), None):
+            with self.assertRaises(ValueError):
+                probe.validate(dict(p, max_item_cost=value))
+        p["max_item_cost"] = 0.05
+        s = probe.summarize(p, rows, rows)
+        self.assertEqual(s["item_cost"], dict(limit=0.05, maximum=0.08, violations=1))
+        self.assertEqual(s["verdict"], "候选逐项代价超限")
+        p["max_item_cost"] = 0.08
+        self.assertEqual(probe.summarize(p, rows, rows)["verdict"], "值得独立复验")
+        p["max_extra"] = -0.01
+        self.assertEqual(probe.summarize(p, rows, rows)["verdict"], "超过代价上限")
+
     def test_parsers(self):
         feed = b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>x</title><id>url</id></entry></feed>'
         self.assertEqual(papers.parse("arxiv", feed)[0]["title"], "x")

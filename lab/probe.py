@@ -41,6 +41,8 @@ def validate(p):
     check(p.get("direction") in ("max", "min"), "direction 应为 max 或 min")
     for k in ("max_extra", "min_gain"):
         number(p.get(k))
+    if "max_item_cost" in p:
+        check(number(p["max_item_cost"]) >= 0, "max_item_cost 不可为负")
     check(p["min_gain"] >= 0, "min_gain 不可为负")
     check(type(p.get("seed")) is int, "需要整数 seed")
 
@@ -173,6 +175,12 @@ def summarize(p, inputs, outputs):
         summary["admissible"] = counts
         if counts["base_errors"] or counts["candidate_errors"]:
             summary["verdict"] = "决策超出允许集合"
+    if "max_item_cost" in p:
+        cap = p["max_item_cost"]
+        violations = sum(cost > cap for cost in d)
+        summary["item_cost"] = dict(limit=cap, maximum=max(d), violations=violations)
+        if violations and summary["verdict"] == "值得独立复验":
+            summary["verdict"] = "候选逐项代价超限"
     if "factorial" in p:
         comparison = tradeoff.compare(p, outputs, summary)
         summary["four_way"] = comparison
@@ -385,6 +393,13 @@ def report(study):
             f"[协议](runs/{jid}/protocol.json) · [配对明细](runs/{jid}/pairs.jsonl) · [实现](runs/{jid}/probe.py)",
             "",
         ]
+        if "item_cost" in s:
+            item = s["item_cost"]
+            lines += [
+                f"候选逐项代价上限 {item['limit']}，最大值 {item['maximum']}，"
+                f"超限 {item['violations']} / {s['n']}。",
+                "",
+            ]
         if "answers" in s:
             counts = s["answers"]
             lines += [
