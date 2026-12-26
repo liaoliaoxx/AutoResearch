@@ -1,4 +1,4 @@
 interface:
   display_name: "AutoResearch 科研助手"
-  short_description: "根据算法基线选择跨域迁移、数学修正或效率优化路径并做低成本验证"
-  default_prompt: "使用 $autoresearch 核对我的基线，自动比较三条科研路径并设计最低成本的反证实验。"
+  short_description: "比较三条科研路径，低成本验证假设，按实验与同行证据复评研究方向"
+  default_prompt: "使用 $autoresearch 核对核心问题与基线，比较三条科研路径，复评研究方向并设计最低成本的反证实验。"

@@ -60,6 +60,24 @@ class Matching(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.validate(dict(p, require_same_output=1))
 
+    def test_answer_count_rejects_joint_truncation(self):
+        p = dict(example("spikes"), require_same_output=True, answer_count=2)
+        probe.validate(p)
+        rows = [
+            dict(id=i, base=2, candidate=1, cost_base=0, cost_candidate=0,
+                 base_answer=["a", None], candidate_answer=["a", None])
+            for i in ("a", "b")
+        ]
+        self.assertEqual(probe.summarize(p, rows, rows)["answers"]["compared"], 4)
+        rows[0].update(base_answer=["a"], candidate_answer=["a"])
+        with self.assertRaisesRegex(ValueError, "应输出 2 对"):
+            probe.summarize(p, rows, rows)
+        for count in (0, 1.5, True):
+            with self.assertRaises(ValueError):
+                probe.validate(dict(p, answer_count=count))
+        with self.assertRaises(ValueError):
+            probe.validate(dict(p, require_same_output=False))
+
     def test_examples(self):
         for k in routes.NAMES:
             plan = routes.match(example(k))

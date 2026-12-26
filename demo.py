@@ -43,6 +43,9 @@ for label in ("spikes", "boundary"):
             "--run",
             label,
         )
+review = cli("scope", "examples/scope.json")
+assert review["state"] == "重审"
+print("研究方向", review["state"], review["next"])
 if result["gain"] < 0:
     cli(
         "decide",

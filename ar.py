@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from lab import model, papers, probe, routes
+from lab import model, papers, probe, routes, scope
 from lab.core import HOME, Study, check, clean, encode, records, slug
 
 
@@ -33,6 +33,8 @@ def arguments():
     p.add_argument("reason")
     for name in ("calls", "runs", "seconds"):
         p.add_argument("--" + name, type=int)
+    p = sub.add_parser("scope", help="查看研究方向复评或提交新的复评 JSON")
+    p.add_argument("file", nargs="?", type=Path)
     sub.add_parser("tech").add_argument("query", nargs="?", default="")
     for name in ("status", "report", "history"):
         sub.add_parser(name)
@@ -71,6 +73,10 @@ def execute(s, a):
         return routes.select(s, profile)
     if op == "budget":
         return s.budget(a)
+    if op == "scope":
+        if a.file:
+            return scope.review(s, json.loads(a.file.read_bytes()))
+        return scope.status(s)
     if op == "tech":
         return [c for c in s.events("card") if a.query.casefold() in encode(c).casefold()]
     if op == "import":
@@ -105,6 +111,8 @@ def execute(s, a):
         check(a.reason.strip() and a.next.strip(), "需要理由和下一步")
         if a.run:
             probe.audit(s, a.run)
+        if a.decision == "继续":
+            scope.check_continue(s, a.run)
         s.log("decision", choice=a.decision, reason=a.reason, next=a.next, run=a.run)
         return s.status()
     if op == "history":

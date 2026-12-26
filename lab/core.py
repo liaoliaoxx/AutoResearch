@@ -190,6 +190,8 @@ class Study:
         ).fetchone()[0]
 
     def status(self):
+        from . import scope
+
         plans = self.events("route")
         decisions = self.events("decision")
         return dict(
@@ -200,15 +202,17 @@ class Study:
             cards=len(self.events("card")),
             last_route=plans[-1] if plans else None,
             last_decision=decisions[-1] if decisions else None,
+            scope=scope.status(self),
             remaining={k: self.config[k] - self.count(k) for k in ("runs", "calls")},
             jobs=[dict(r) for r in self.db.execute("SELECT id,kind,state FROM jobs")],
         )
 
     def snapshot(self):
-        from . import routes
+        from . import routes, scope
 
         status = self.status()
         plan = status.pop("last_route")
+        review = status.pop("scope")
         lines = [
             "# " + self.config["topic"],
             "",
@@ -225,15 +229,16 @@ class Study:
             d = self.events("decision")[-1]
             lines[6:6] = [
                 "",
-                "### 下一步 · " + d["choice"],
+                "### 最近一次决策 · " + d["choice"],
                 "",
                 d["reason"],
                 "",
                 d["next"],
                 "",
             ]
+        lines[6:6] = scope.lines(review)
         if plan:
-            lines[-2:-2] = ["## 最近选择的基线", "", *routes.lines(plan)]
+            lines[-2:-2] = ["## 最近选择的基线（选路时记录）", "", *routes.lines(plan)]
         for r in self.db.execute("SELECT * FROM ledger ORDER BY seq"):
             lines += [f"- {r['seq']} · {r['time']} · {r['kind']}　{r['body']}"]
         lines += ["", "## 文献索引", ""]

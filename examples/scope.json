@@ -1,0 +1,26 @@
+{
+  "route": "r22ecdeb873f1",
+  "target": "general",
+  "background": "固定重复测量预算下如何减少决策误差？",
+  "question": "偶发异常下的改进能否保留到不同噪声结构？",
+  "detail": "三个读数用中位数替代均值。",
+  "claim": "替换后在两类噪声下均降低绝对误差。",
+  "limit": "仅含一个极端值的合成组得到改善，不能据此选择真实环境的默认估计量。",
+  "peers": {"p27f7a75b48ca": "教学材料第 1 条仅讨论异常读数，未解决对称误差下的选择。"},
+  "checks": {
+    "value": {"state": "unknown", "reason": "尚不清楚实际决策受到多少异常读数影响。"},
+    "recurrence": {"state": "unknown", "reason": "只有一种测量流程。"},
+    "independence": {"state": "yes", "reason": "其他聚合方式也需应对异常读数。"},
+    "transfer": {"state": "no", "reason": "对称误差组收益反转。"},
+    "increment": {"state": "no", "reason": "对称组简单均值的误差为零。"},
+    "alignment": {"state": "yes", "reason": "两组均按对象配对计算绝对误差，读数数量相同。"},
+    "novelty": {"state": "unknown", "reason": "教学模拟无法判断真实文献中的新颖性。"},
+    "logic": {"state": "yes", "reason": "只改变聚合操作，影响可在逐对象误差中直接看到。"}
+  },
+  "runs": {
+    "spikes": {"family": "三次测量", "role": "control", "reason": "对照是同预算均值，异常组平均绝对误差减少 3.5。"},
+    "boundary": {"family": "三次测量", "role": "main", "reason": "无异常时误差增加 1，直接反驳两组均改善的主张。"}
+  },
+  "next": "用已有数据改变异常占比，求两种聚合方法误差相等的边界。",
+  "stop": "若真实异常比例无法确定，只报告条件性结果。"
+}

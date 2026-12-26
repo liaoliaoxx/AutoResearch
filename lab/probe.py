@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import routes, tradeoff
+from . import routes, scope, tradeoff
 from .core import check, digest, encode, number, records, required, slug, write
 
 
@@ -19,6 +19,13 @@ def validate(p):
     check(
         type(p.get("require_same_output", False)) is bool, "require_same_output 应为布尔值"
     )
+    if "answer_count" in p:
+        check(
+            p.get("require_same_output") is True
+            and type(p["answer_count"]) is int
+            and p["answer_count"] > 0,
+            "answer_count 需要启用 require_same_output 并指定正整数",
+        )
     if "factorial" in p:
         tradeoff.validate(p["factorial"])
     check(p.get("direction") in ("max", "min"), "direction 应为 max 或 min")
@@ -39,7 +46,7 @@ def index(rows):
     return result
 
 
-def compare_answers(paired):
+def compare_answers(paired, expected=None):
     changes = 0
     total = 0
     for task, row in paired.items():
@@ -60,6 +67,7 @@ def compare_answers(paired):
             and len(a) == len(b),
             f"{task} 配对答案结构不一致",
         )
+        check(expected is None or len(a) == expected, f"{task} 应输出 {expected} 对答案，实得 {len(a)} 对")
         changes += sum(x != y for x, y in zip(a, b))
         total += len(a)
     return {"compared": total, "changed": changes}
@@ -103,7 +111,7 @@ def summarize(p, inputs, outputs):
         losses=sum(v < 0 for v in delta),
     )
     if p.get("require_same_output"):
-        summary["answers"] = compare_answers(paired)
+        summary["answers"] = compare_answers(paired, p.get("answer_count"))
         if summary["answers"]["changed"]:
             summary["verdict"] = "逐项输出不一致"
     if "factorial" in p:
@@ -253,10 +261,11 @@ def report(study):
         "",
         "自动生成的证据清单，解释和论文正文另存。",
         "",
+        *scope.lines(scope.status(study)),
     ]
     plans = {x["id"]: x for x in study.events("route")}
     if plans:
-        lines += ["## 基线与路径选择", ""]
+        lines += ["## 基线与路径选择（选路时记录）", ""]
         for plan in plans.values():
             lines += routes.lines(plan)
     for c in study.events("card"):
