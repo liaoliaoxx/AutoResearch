@@ -64,8 +64,15 @@ class Matching(unittest.TestCase):
         p = dict(example("spikes"), require_same_output=True, answer_count=2)
         probe.validate(p)
         rows = [
-            dict(id=i, base=2, candidate=1, cost_base=0, cost_candidate=0,
-                 base_answer=["a", None], candidate_answer=["a", None])
+            dict(
+                id=i,
+                base=2,
+                candidate=1,
+                cost_base=0,
+                cost_candidate=0,
+                base_answer=["a", None],
+                candidate_answer=["a", None],
+            )
             for i in ("a", "b")
         ]
         self.assertEqual(probe.summarize(p, rows, rows)["answers"]["compared"], 4)
@@ -77,6 +84,48 @@ class Matching(unittest.TestCase):
                 probe.validate(dict(p, answer_count=count))
         with self.assertRaises(ValueError):
             probe.validate(dict(p, require_same_output=False))
+
+    def test_full_replay_common_error(self):
+        p = dict(example("spikes"), require_same_output=True, require_full_answer=True)
+        probe.validate(p)
+        rows = [
+            dict(
+                id=i,
+                base=4,
+                candidate=1,
+                cost_base=0,
+                cost_candidate=0,
+                base_answer="none",
+                candidate_answer="none",
+                full_answer="first",
+            )
+            for i in ("a", "b")
+        ]
+        s = probe.summarize(p, rows, rows)
+        self.assertEqual(s["verdict"], "与完整回放不一致")
+        self.assertEqual(
+            s["answers"], dict(compared=2, changed=0, base_errors=2, candidate_errors=2)
+        )
+        for row in rows:
+            row.update(
+                base_answer=["first", None],
+                candidate_answer=["first", None],
+                full_answer=["first", None],
+            )
+        self.assertEqual(probe.summarize(p, rows, rows)["verdict"], "值得独立复验")
+        rows[0]["candidate_answer"][1] = "next"
+        counts = probe.summarize(p, rows, rows)["answers"]
+        self.assertEqual((counts["base_errors"], counts["candidate_errors"]), (0, 1))
+        for bad in ("first", ["first"], [1, None]):
+            rows[0]["full_answer"] = bad
+            with self.assertRaises(ValueError):
+                probe.summarize(p, rows, rows)
+        del rows[0]["full_answer"]
+        with self.assertRaisesRegex(ValueError, "full_answer"):
+            probe.summarize(p, rows, rows)
+        for invalid in (dict(require_same_output=False), dict(require_full_answer=1)):
+            with self.assertRaises(ValueError):
+                probe.validate(dict(p, **invalid))
 
     def test_examples(self):
         for k in routes.NAMES:

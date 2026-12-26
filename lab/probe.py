@@ -19,6 +19,11 @@ def validate(p):
     check(
         type(p.get("require_same_output", False)) is bool, "require_same_output 应为布尔值"
     )
+    full = p.get("require_full_answer", False)
+    check(
+        type(full) is bool and (not full or p.get("require_same_output") is True),
+        "require_full_answer 须为布尔值，启用时需要 require_same_output",
+    )
     if "answer_count" in p:
         check(
             p.get("require_same_output") is True
@@ -46,12 +51,16 @@ def index(rows):
     return result
 
 
-def compare_answers(paired, expected=None):
+def compare_answers(paired, expected=None, full=False):
     changes = 0
     total = 0
+    base_errors = candidate_errors = 0
+    fields = ["base_answer", "candidate_answer"]
+    if full:
+        fields.append("full_answer")
     for task, row in paired.items():
         answers = []
-        for key in ("base_answer", "candidate_answer"):
+        for key in fields:
             check(key in row, f"{task} 缺少 {key}")
             value = row[key]
             seq = value if isinstance(value, list) else [value]
@@ -60,17 +69,28 @@ def compare_answers(paired, expected=None):
                 f"{task} 的 {key} 需为字符串、null 或相应的非空数组",
             )
             answers.append(seq)
-        a, b = answers
+        a, b = answers[:2]
         check(
-            isinstance(row["base_answer"], list)
-            == isinstance(row["candidate_answer"], list)
-            and len(a) == len(b),
+            all(
+                isinstance(row[k], list) == isinstance(row["base_answer"], list)
+                for k in fields
+            )
+            and all(len(seq) == len(a) for seq in answers),
             f"{task} 配对答案结构不一致",
         )
-        check(expected is None or len(a) == expected, f"{task} 应输出 {expected} 对答案，实得 {len(a)} 对")
+        check(
+            expected is None or len(a) == expected,
+            f"{task} 应输出 {expected} 对答案，实得 {len(a)} 对",
+        )
         changes += sum(x != y for x, y in zip(a, b))
+        if full:
+            base_errors += sum(x != ref for x, ref in zip(a, answers[2]))
+            candidate_errors += sum(y != ref for y, ref in zip(b, answers[2]))
         total += len(a)
-    return {"compared": total, "changed": changes}
+    result = {"compared": total, "changed": changes}
+    if full:
+        result.update(base_errors=base_errors, candidate_errors=candidate_errors)
+    return result
 
 
 def summarize(p, inputs, outputs):
@@ -111,8 +131,13 @@ def summarize(p, inputs, outputs):
         losses=sum(v < 0 for v in delta),
     )
     if p.get("require_same_output"):
-        summary["answers"] = compare_answers(paired, p.get("answer_count"))
-        if summary["answers"]["changed"]:
+        counts = compare_answers(
+            paired, p.get("answer_count"), p.get("require_full_answer")
+        )
+        summary["answers"] = counts
+        if counts.get("base_errors") or counts.get("candidate_errors"):
+            summary["verdict"] = "与完整回放不一致"
+        elif counts["changed"]:
             summary["verdict"] = "逐项输出不一致"
     if "factorial" in p:
         comparison = tradeoff.compare(p, outputs, summary)
@@ -332,6 +357,11 @@ def report(study):
                 f"逐项输出核验　{counts['compared']} 对答案中有 {counts['changed']} 对不同。",
                 "",
             ]
+            if "base_errors" in counts:
+                lines += [
+                    f"与完整回放核对　基线有 {counts['base_errors']} 项不同，候选有 {counts['candidate_errors']} 项不同。",
+                    "",
+                ]
         if "four_way" in s:
             lines.extend(tradeoff.lines(p, s["four_way"]))
     if not completed:
