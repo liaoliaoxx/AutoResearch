@@ -127,6 +127,49 @@ class Matching(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe.validate(dict(p, **invalid))
 
+    def test_multiple_valid_decisions(self):
+        p = dict(example("spikes"), require_admissible=True)
+        probe.validate(p)
+        rows = [
+            dict(
+                id=i,
+                base=2,
+                candidate=1,
+                cost_base=0,
+                cost_candidate=0,
+                base_answer="a",
+                candidate_answer="b",
+                allowed_answers=["a", "b"],
+            )
+            for i in ("x", "y")
+        ]
+        result = probe.summarize(p, rows, rows)
+        self.assertEqual(result["admissible"]["changed"], 2)
+        self.assertEqual(result["verdict"], "值得独立复验")
+        rows[0].update(
+            base_answer="none", candidate_answer="none", allowed_answers=["none"]
+        )
+        rows[1].update(candidate_answer="c")
+        self.assertEqual(
+            probe.summarize(p, rows, rows)["admissible"]["candidate_errors"], 1
+        )
+        rows[1].update(base_answer="c")
+        result = probe.summarize(p, rows, rows)
+        self.assertEqual(result["admissible"]["base_errors"], 1)
+        self.assertEqual(result["verdict"], "决策超出允许集合")
+        for bad in (None, [], ["x", "x"], [" "], "x", [1]):
+            rows[1]["allowed_answers"] = bad
+            with self.assertRaisesRegex(ValueError, "allowed_answers"):
+                probe.summarize(p, rows, rows)
+        for change in (
+            dict(require_same_output=True),
+            dict(require_admissible=1),
+            dict(require_full_answer=True),
+            dict(answer_count=1),
+        ):
+            with self.assertRaises(ValueError):
+                probe.validate(dict(p, **change))
+
     def test_examples(self):
         for k in routes.NAMES:
             plan = routes.match(example(k))

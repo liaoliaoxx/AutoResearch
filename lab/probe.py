@@ -20,6 +20,11 @@ def validate(p):
         type(p.get("require_same_output", False)) is bool, "require_same_output 应为布尔值"
     )
     full = p.get("require_full_answer", False)
+    admissible = p.get("require_admissible", False)
+    check(
+        type(admissible) is bool and not (admissible and p.get("require_same_output")),
+        "require_admissible 须为布尔值，与 require_same_output 互斥",
+    )
     check(
         type(full) is bool and (not full or p.get("require_same_output") is True),
         "require_full_answer 须为布尔值，启用时需要 require_same_output",
@@ -93,6 +98,30 @@ def compare_answers(paired, expected=None, full=False):
     return result
 
 
+def check_admissible(paired):
+    """One decision per task, with possibly several valid alternatives."""
+    base_errors = candidate_errors = changes = 0
+    for task, row in paired.items():
+        required(row, "base_answer candidate_answer")
+        allowed = row.get("allowed_answers")
+        check(
+            isinstance(allowed, list)
+            and allowed
+            and all(isinstance(x, str) and x.strip() for x in allowed)
+            and len(set(allowed)) == len(allowed),
+            f"{task} 需要非空且不重复的字符串列表 allowed_answers",
+        )
+        base_errors += row["base_answer"] not in allowed
+        candidate_errors += row["candidate_answer"] not in allowed
+        changes += row["base_answer"] != row["candidate_answer"]
+    return dict(
+        compared=len(paired),
+        changed=changes,
+        base_errors=base_errors,
+        candidate_errors=candidate_errors,
+    )
+
+
 def summarize(p, inputs, outputs):
     source, paired = index(inputs), index(outputs)
     check(source.keys() == paired.keys(), "输入和输出的任务集合不一致，不能排除失败任务")
@@ -139,6 +168,11 @@ def summarize(p, inputs, outputs):
             summary["verdict"] = "与完整回放不一致"
         elif counts["changed"]:
             summary["verdict"] = "逐项输出不一致"
+    if p.get("require_admissible"):
+        counts = check_admissible(paired)
+        summary["admissible"] = counts
+        if counts["base_errors"] or counts["candidate_errors"]:
+            summary["verdict"] = "决策超出允许集合"
     if "factorial" in p:
         comparison = tradeoff.compare(p, outputs, summary)
         summary["four_way"] = comparison
@@ -362,6 +396,13 @@ def report(study):
                     f"与完整回放核对　基线有 {counts['base_errors']} 项不同，候选有 {counts['candidate_errors']} 项不同。",
                     "",
                 ]
+        if "admissible" in s:
+            counts = s["admissible"]
+            lines += [
+                f"允许集合核验　{counts['compared']} 项中有 {counts['changed']} 项选择不同。"
+                f"基线越界 {counts['base_errors']} 项，候选越界 {counts['candidate_errors']} 项。",
+                "",
+            ]
         if "four_way" in s:
             lines.extend(tradeoff.lines(p, s["four_way"]))
     if not completed:
