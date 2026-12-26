@@ -5,6 +5,8 @@ description: 在 AutoResearch 仓库中用 Codex 和本地研究账本推进低�
 
 # AutoResearch
 
+**优先分流**　先用 `python3 ar.py ID status` 读取已有课题的 workflow。若 mode 为 collaborative，仅读[执行说明](references/executor.md)与[交接协议](../../../docs/collaboration.md)，按当前轮次的任务单行动，跳过下文的自主科研步骤。若用户明确要求新建协作课题，init 后执行 `python3 ar.py ID collab start 1`，告知由 Gemini 规划。用户未选协作的新课题默认自主模式。
+
 先确定用户要达到的阶段。下面的 `ID`、文件名和引号里的内容均为示意，替换为真实值。仓库根目录下执行 `python3 ar.py list`。无法确定继续哪一个且会混淆时再询问。若首次启动，用 `python3 ar.py ID init '研究兴趣与限制'`，将资源、可用证据、排除项和本次交付写进 `projects/ID/brief.md`。不把教学样例作为研究依据。
 
 续做先执行 `python3 ar.py ID status`，读 `projects/ID/progress.md`、brief.md、已有的 handoff.md 和其中指向的最新研究笔记。对 started 或 failed 任务通过 `show 任务ID` 和运行目录核实，先搞清楚是否已消耗资源。不要自动重发。已排除方案只在出现新证据时重开。

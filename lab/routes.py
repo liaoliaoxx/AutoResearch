@@ -209,6 +209,13 @@ def for_run(study, baseline, card):
     if "route" in card:
         check(card["baseline"] == baseline, "实验基线与技术卡不一致，请建立修订卡")
         return card["route"]
+    from . import collab
+
+    if collab.status(study)["mode"] == "collaborative":
+        check(
+            any(p["profile"]["baseline"] == baseline for p in study.events("route")),
+            "协作模式请使用 Gemini 已登记的基线",
+        )
     return resolve(study, baseline)["id"]
 
 

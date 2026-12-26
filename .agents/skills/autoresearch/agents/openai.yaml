@@ -1,4 +1,4 @@
 interface:
   display_name: "AutoResearch 科研助手"
-  short_description: "比较三条科研路径，低成本验证假设，按实验与同行证据复评研究方向"
-  default_prompt: "使用 $autoresearch 核对核心问题与基线，比较三条科研路径，复评研究方向并设计最低成本的反证实验。"
+  short_description: "按课题模式自主科研或严格执行已发布的实验任务"
+  default_prompt: "使用 $autoresearch 先读课题状态。协作模式只按本轮任务单执行，自主模式按研究进度续做。"

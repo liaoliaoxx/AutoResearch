@@ -164,8 +164,11 @@ class Study:
         return dict(row) if row else None
 
     def reserve(self, jid, kind, meta):
+        from . import collab
+
         self.db.execute("BEGIN IMMEDIATE")
         with self.db:
+            collab.guard(self, "run" if kind == "runs" else "calls")
             check(not self.job(jid), "已有同名任务。请检查记录，禁止重复执行")
             updates = self.events("budget")
             for update in updates:
@@ -190,12 +193,13 @@ class Study:
         ).fetchone()[0]
 
     def status(self):
-        from . import scope
+        from . import collab, scope
 
         plans = self.events("route")
         decisions = self.events("decision")
         return dict(
             project=self.dir.name,
+            workflow=collab.status(self),
             topic=self.config["topic"],
             timeout=self.config["seconds"],
             papers=self.db.execute("SELECT count(*) FROM papers").fetchone()[0],
@@ -208,9 +212,10 @@ class Study:
         )
 
     def snapshot(self):
-        from . import routes, scope
+        from . import collab, routes, scope
 
         status = self.status()
+        collab.snapshot(self, status)
         plan = status.pop("last_route")
         review = status.pop("scope")
         lines = [

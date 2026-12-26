@@ -1,0 +1,46 @@
+# 本地协作与人工通知
+
+两个客户端打开同一个仓库、同一分支和同一个课题目录。使用自定义 AR_HOME 时两边须一致。所有交接保存在本机，项目不启动客户端、监听消息或调用另一方 API。用户只在交付后通知对方。两个客户端各自读取文件时仍遵循其自身的数据处理设置。
+
+[Gemini 负责人说明](../GEMINI.md) · [Codex 严格执行说明](../.agents/skills/autoresearch/references/executor.md)
+
+## 状态机
+
+下面以 trial 课题为例。命令由相应客户端执行。新课题先 init。已有课题保留原数据库和运行。先运行 `python3 ar.py trial status`，检查 workflow 下的 mode、phase、owner、round、folder 和顶层的 remaining。每次命令中的 N 都指当前轮，start 指新轮号。占位符请换成整数。
+
+| 当前状态 | 谁操作 | 动作 | 完成后 |
+|---|---|---|---|
+| autonomous 或 finished | 用户指定开启 | `python3 ar.py trial collab start 1`，已有五轮则用 6 | planning |
+| planning | Gemini | 完成 planner/，执行 `python3 ar.py trial collab publish N` | ready |
+| ready | Codex | `python3 ar.py trial collab take N` | executing |
+| executing | Codex | 完成 executor/，执行 `python3 ar.py trial collab deliver N` | review |
+| review | Gemini | 复评、登记决定，执行 `python3 ar.py trial collab next N` | planning，自动创建 N+1，由 Gemini 接着规划、发布 |
+| review 或 planning | Gemini | 登记决定后执行 `python3 ar.py trial collab finish N` | finished，保留协作记录 |
+
+- 仅在用户明确切回自主研究时执行 `python3 ar.py trial collab solo N`。不会删除记录。重启协作使用更大的轮号。未开启协作的课题保持原流程。
+- 通过同一 SQLite 账本记录轮次、当前步骤、文件摘要和本轮新增的任务编号。STATUS.md 自动生成，手写内容放到对应文件。上轮决定可在 STATUS.md 的最近交接中找到。模式与轮号优先于历史手写计划。
+- 每个交接动作校验轮次及前序阶段。发布后交接程序校验 planner/ 摘要，交付后开下一轮或结题校验 executor/ 摘要。避免修改、移动或增加已交付文件，输入原件另保存在稳定路径。不要在交接目录放符号链接、凭据或大数据集。摘要只用于识别文件变化，不能恢复原件。CLI 限制阶段，无法鉴别当前操作者身份，双方应轮流工作。
+- 规划和复评阶段可登记 route、card、scope 和 decide。执行阶段可 run，API 发送仍须额外有用户授权。技术卡没有绑定路线时，基线须与已登记画像一致。授权内预算用 budget 记录累计上限。没有新增预算的交接不会消耗运行次数。
+- 任务中断时恢复 executing，不重复 take。先查 show、运行目录及任务状态。完整交付默认 complete。部分完成用 `--outcome partial`，无法执行用 `--outcome blocked`。先确认中断任务已停止，保留状态不明的原记录。执行结果统一交给 Gemini。补做用 next 开新轮。已完成的配对运行会重新审计，专用分析和非配对任务由报告列出输入、命令与文件。结果为负也可完整交付。
+- 结束或开下一轮都须有本次规划或交付后的 decide 和 review/research_decision.md。日常补证可用 `python3 ar.py trial decide 补证 '已观察的事实' '下一项验证'`。正式继续仍受[方向复评](scope.md)约束。交接流程不改变原研究证据要求。
+
+## 任务单清单
+
+Gemini 在 `rounds/round_NNN/planner/` 写研究分析、假设、推导、实验设计，最后写 task.md。将一次能运行的多个步骤和条件分支放在同一张任务单。每一项都明确以下内容。
+
+| 字段 | 要写清的内容 |
+|---|---|
+| 目标 | 本轮唯一要回答的问题，具体需要执行的计算，禁止改变的部分 |
+| 输入 | 课题相对路径、版本、样本 ID、划分、可见字段、缺失值处理 |
+| 方法 | 公式、边界、伪代码、比较组、参数、种子、并列规则、技术卡与基线 |
+| 预算 | 本地运行上限、最长期限、重试余量、模型及网络限制 |
+| 验收 | 指标及单位、逐项检查、汇总方式、预设停止条件、需生成的表图 |
+| 分支 | 输入缺失、超时或触发阈值时分别跳过、停止或继续哪些步骤 |
+
+发布至少填好 task.md。Codex 只负责执行和故障处理。交付至少填好 execution_report.md 和 reproduce.md，按任务逐项写是否完成、命令、运行 ID、原始结果位置、预算消耗和未完成原因。任一必填文档只有模板标题时不能交接。机器只核验流程和已有运行记录，科学内容由 Gemini 评估。
+
+## 产物位置
+
+每个课题保留原 brief.md、progress.md、runs/、report.md。开启协作时保留已有同名笔记，缺少时新建 research_context.md、research_questions.md、contributions.md、decisions.md、failures.md 和 paper/。Gemini 维护这些长期材料。初次迁入有历史的课题，可在 onboarding/ 整理一次性阅读资料。各轮的 planner/、executor/ 和 review/ 保留当时的输入、执行与复评，后续不覆盖。
+
+执行方只在用户通知后读已发布任务。自动状态提示不等于客户端已经启动。默认不将 projects/ 加入 Git，也不要求用户手工拷贝文件。

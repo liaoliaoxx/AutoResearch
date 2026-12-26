@@ -1,5 +1,7 @@
 # AutoResearch 工作约定
 
+**先看课题模式。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。Codex 只在 ready 或 executing 阶段完成已发布的任务。研究判断、复评、理论、方案和论文全部归 Gemini。不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
+
 这是独立的本地科研工作区。用用户的语言交流。对“启动 AutoResearch”“继续研究”“用这些论文设计实验”“从实验写论文”等请求，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
 
 - 一旦选定基线，按 [三条科研路径](docs/routes.md) 提取事实，主动执行 route 比较候选，不要求用户预选路径。优先做最低成本的反证。纯系统优化不能作为算法效率路线起点。

@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from lab import model, papers, probe, routes, scope
+from lab import collab, model, papers, probe, routes, scope
 from lab.core import HOME, Study, check, clean, encode, records, slug
 
 
@@ -25,6 +25,10 @@ def arguments():
     p.add_argument("--runs", type=int, default=5)
     p.add_argument("--seconds", type=int, default=60)
     p.add_argument("--calls", type=int, default=0)
+    p = sub.add_parser("collab", help="在共享目录登记人工交接")
+    p.add_argument("step", choices=collab.STEPS)
+    p.add_argument("round", type=int, help="start 为起始轮次，其他操作为当前轮次")
+    p.add_argument("--outcome", choices=["complete", "partial", "blocked"])
     p = sub.add_parser("route", help="选择基线并自动匹配科研路径")
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("baseline", nargs="?", help="基线的操作与约束")
@@ -66,6 +70,10 @@ def arguments():
 
 def execute(s, a):
     op = a.action
+    if op == "collab":
+        return collab.transition(s, a)
+    if op != "scope" or a.file:
+        collab.guard(s, op)
     if op in ("status", "init"):
         return s.status()
     if op == "route":

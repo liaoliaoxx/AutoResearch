@@ -2,6 +2,17 @@
 
 用自然语言向 Codex 描述研究兴趣，得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
 
+## Gemini CLI 与 Codex 协作
+
+在两个客户端中打开同一个仓库根目录。对 Gemini CLI 说「按 GEMINI.md 为课题 trial 开启协作，规划并发布第一轮任务」，附研究方向与资源要求。已有课题说明从第几轮开始。启动后只需轮流通知当前负责方。
+
+| 何时 | 发给谁 | 可以直接发送 |
+|---|---|---|
+| 规划或收到执行结果 | Gemini CLI | 按 GEMINI.md 继续 trial，完成本轮判断，需要实验就直接发布任务。 |
+| 任务已发布或执行中断 | Codex | 严格执行 AutoResearch 课题 trial 当前任务，完成后统一交付。 |
+
+Gemini 负责研究判断、设计、整合与写作。Codex 负责实现、运行及如实记录。双方通过课题内的 `STATUS.md` 和 `rounds/` 交接。项目不自动调用另一方，无需配置模型 API。详见[协作流程](docs/collaboration.md)。以下科研分工以默认自主模式为例。
+
 ## 在 Codex 中启动
 
 在 Codex 打开解压后的 **AutoResearch 根目录**，新开会话。项目自带 [AGENTS.md](AGENTS.md) 和 [科研 Skill](.agents/skills/autoresearch/SKILL.md)。无需向系统目录复制文件。可直接发下面这段。
