@@ -40,7 +40,7 @@ class Handoff(unittest.TestCase):
     def prepare(self):
         self.step("start")
         self.fill("planner/task.md", "仅执行预设的配对小试")
-        self.step("publish")
+        self.step("publish", "--pilot-reason", "先验证可行性")
         self.step("take")
 
     def test_handoff_and_next_round(self):
@@ -82,7 +82,7 @@ class Handoff(unittest.TestCase):
         self.step("publish", fail=True)
         self.fill("planner/task.md")
         self.step("publish", number=5, fail=True)
-        self.step("publish")
+        self.step("publish", "--pilot-reason", "先验证可行性")
         self.cli("run", "examples/spikes.json", fail=True)
         self.fill("planner/task.md", "另一任务")
         self.step("take", fail=True)
@@ -103,7 +103,7 @@ class Handoff(unittest.TestCase):
         self.assertEqual(self.step("deliver", "--outcome", "blocked")["outcome"], "blocked")
         self.cli("decide", "收窄", "缺数据", "归档")
         self.fill("review/research_decision.md")
-        self.assertEqual(self.step("finish")["phase"], "finished")
+        self.assertEqual(self.step("finish", "--result", "resource")["phase"], "finished")
         self.step("next", fail=True)
         self.assertEqual(self.cli("status")["jobs"], [])
 
@@ -142,3 +142,104 @@ class Handoff(unittest.TestCase):
         self.assertIn(
             "interrupted · runs · started", (self.study / "STATUS.md").read_text()
         )
+
+    def test_benchmark_round_and_gates(self):
+        self.cli("import", "examples/papers.jsonl")
+        self.cli("route", "--file", "examples/math.json")
+        self.cli("card", "examples/card.json")
+        self.step("start")
+        self.fill("planner/task.md")
+        self.step("publish", "--stage", "paper", fail=True)
+        self.step("publish", "--stage", "mechanism", "--pilot-reason", "绕开", fail=True)
+        plan = self.cli("benchmark", "examples/benchmark.json")
+        state = self.step("publish", "--stage", "mechanism")
+        self.assertEqual(state["benchmark"], plan["id"])
+        self.assertTrue(self.cli("assets", "读数")["assets"])
+        self.step("take")
+        self.cli("benchmark", "examples/benchmark.json", fail=True)
+        self.cli("readiness", "examples/readiness.json", fail=True)
+        self.assertFalse(self.cli("gaps")["ready"])
+        self.cli("run", "examples/spikes.json")
+        self.cli("run", "examples/boundary.json")
+        self.fill("executor/execution_report.md")
+        self.fill("executor/reproduce.md")
+        self.step("deliver")
+        self.fill("review/research_decision.md")
+        self.cli("scope", "examples/scope.json")
+        self.cli("decide", "重审", "反例", "停止外推")
+        self.step("next", fail=True)
+        self.cli("readiness", "examples/readiness.json")
+        self.step("next", fail=True)
+        self.cli("decide", "重审", "反例", "停止外推")
+        self.step("finish", fail=True)
+        self.step("finish", "--result", "submission", fail=True)
+        self.step("finish", "--result", "empirical", fail=True)
+        self.assertEqual(
+            self.step("finish", "--result", "mechanism")["result"], "mechanism"
+        )
+        self.assertIn("机制验证", (self.study / "STATUS.md").read_text())
+
+    def test_paper_handoff_and_retraction(self):
+        def sample(name):
+            return json.loads((ROOT / "examples" / (name + ".json")).read_bytes())
+
+        def store(name, form):
+            file = self.home / (name + ".json")
+            file.write_text(json.dumps(form))
+            return str(file)
+
+        self.step("start")
+        self.cli("import", "examples/papers.jsonl")
+        self.cli("route", "--file", "examples/math.json")
+        self.cli("card", "examples/card.json")
+        plan = sample("benchmark")
+        form = sample("scope")
+        form["target"] = "local"
+        form["runs"].pop("boundary")
+        plan["claim"] = form["claim"] = "测试单组"
+        for answer in form["checks"].values():
+            answer.update(state="yes", reason="测试")
+        next(iter(plan["peers"].values())).update(depth="full", relation="direct")
+        record = self.cli("benchmark", store("plan", plan))
+        self.fill("planner/task.md", "按登记协议执行异常组")
+        self.step("publish", "--stage", "paper", "--case", "unknown", fail=True)
+        state = self.step("publish", "--stage", "paper", "--case", "outlier")
+        self.assertEqual(state["cases"], ["outlier"])
+        self.assertEqual(self.step("take")["stage"], "paper")
+        self.fill("executor/execution_report.md")
+        self.fill("executor/reproduce.md")
+        self.assertIn("缺少正式运行", self.step("deliver", fail=True))
+        p = sample("spikes")
+        p.update(plan["cases"]["outlier"])
+        p.update(
+            stage="paper",
+            case="outlier",
+            script=str(ROOT / "examples" / p["script"]),
+            data=str(ROOT / "examples" / p["data"]),
+        )
+        self.cli("run", store("probe", p))
+        self.fill("executor/execution_report.md")
+        self.fill("executor/reproduce.md")
+        self.step("deliver")
+        self.cli("scope", store("form", form))
+        self.fill("review/research_decision.md")
+        review = sample("readiness")
+        review.update(
+            stage="paper",
+            benchmark=record["id"],
+            review_file="review.md",
+            response="复查异常条件",
+        )
+        (self.study / "review.md").write_text("已检查")
+        for key, answer in review["checks"].items():
+            if key != "model":
+                answer.update(state="yes", runs=["spikes"], reason="测试")
+        self.assertTrue(self.cli("readiness", store("review", review))["ready"])
+        self.cli("decide", "投稿准备", "完成核对", "整理")
+        self.assertEqual(
+            self.step("finish", "--result", "submission")["result"], "submission"
+        )
+        (self.study / "review.md").write_text("更改后")
+        state = self.cli("status")
+        self.assertEqual(state["workflow"]["result"], "submission")
+        self.assertFalse(state["readiness"]["ready"])

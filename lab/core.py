@@ -100,7 +100,8 @@ def clean(src, out, key):
 
 
 class Study:
-    def __init__(self, name, init=None):
+    def __init__(self, name, init=None, *, readonly=False):
+        check(not (init and readonly), "只读模式不能建立课题")
         self.dir = HOME / slug(name)
         check(not self.dir.is_symlink(), "请使用工作区内的实际课题目录")
         path = self.dir / "study.sqlite"
@@ -111,7 +112,11 @@ class Study:
             (self.dir / "runs").mkdir()
         else:
             check(path.is_file(), "课题尚未建立，先运行 <课题> init")
-        self.db = sqlite3.connect(path, timeout=15)
+        if readonly:
+            check(not path.is_symlink(), "只读盘点跳过符号链接")
+            self.db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=15)
+        else:
+            self.db = sqlite3.connect(path, timeout=15)
         self.db.row_factory = sqlite3.Row
         if init is not None:
             self.db.executescript("""
@@ -193,7 +198,7 @@ class Study:
         ).fetchone()[0]
 
     def status(self):
-        from . import collab, scope
+        from . import collab, readiness, scope
 
         plans = self.events("route")
         decisions = self.events("decision")
@@ -207,15 +212,18 @@ class Study:
             last_route=plans[-1] if plans else None,
             last_decision=decisions[-1] if decisions else None,
             scope=scope.status(self),
+            readiness=readiness.status(self),
             remaining={k: self.config[k] - self.count(k) for k in ("runs", "calls")},
             jobs=[dict(r) for r in self.db.execute("SELECT id,kind,state FROM jobs")],
         )
 
     def snapshot(self):
-        from . import collab, routes, scope
+        from . import benchmarks, collab, readiness, routes, scope
 
         status = self.status()
         collab.snapshot(self, status)
+        quality = readiness.lines(status.pop("readiness"))
+        benchmarks.render(self, quality)
         plan = status.pop("last_route")
         review = status.pop("scope")
         lines = [
@@ -241,7 +249,7 @@ class Study:
                 d["next"],
                 "",
             ]
-        lines[6:6] = scope.lines(review)
+        lines[6:6] = quality + scope.lines(review)
         if plan:
             lines[-2:-2] = ["## 最近选择的基线（选路时记录）", "", *routes.lines(plan)]
         for r in self.db.execute("SELECT * FROM ledger ORDER BY seq"):

@@ -2,6 +2,7 @@
 
 import json
 
+from . import benchmarks, readiness
 from .core import check, digest, write
 
 # action -> allowed source phases, destination
@@ -68,6 +69,10 @@ def status(s):
         round=last["round"],
         folder=last["folder"],
         outcome=last.get("outcome"),
+        stage=last.get("stage"),
+        benchmark=last.get("benchmark"),
+        cases=last.get("cases", []),
+        result=last.get("result"),
         seq=row["seq"],
     )
 
@@ -79,7 +84,7 @@ def guard(s, action):
     if action in ("run", "calls"):
         check(info["phase"] == "executing", "协作模式须先由 Codex 领取已发布的任务")
         verify(s, s.dir / info["folder"], "planner")
-    if action in ("route", "scope", "card", "decide"):
+    if action in ("route", "scope", "card", "decide", "benchmark", "readiness"):
         check(
             info["owner"] == "planner", "协作模式下研究决策由 Gemini 在规划或复评阶段完成"
         )
@@ -146,10 +151,35 @@ def collect(s, seq):
     ):
         jid = json.loads(row["body"])["job"]
         job = s.job(jid)
+        entry = {k: job[k] for k in ("id", "kind", "state")}
         if job["kind"] == "runs" and job["state"] == "ok":
             audit(s, jid)
-        jobs.append({k: job[k] for k in ("id", "kind", "state")})
+            meta = json.loads(job["data"])
+            if meta.get("stage") == "paper":
+                entry["case"] = meta["case"]
+        jobs.append(entry)
     return jobs
+
+
+def publish(s, args):
+    stage = args.stage or "pilot"
+    if args.pilot_reason is not None:
+        check(
+            stage == "pilot" and args.pilot_reason.strip(), "仅探索可暂缓对标，请给出理由"
+        )
+        return dict(stage=stage, pilot_reason=args.pilot_reason)
+    plan = benchmarks.active(s)
+    event = dict(stage=stage, benchmark=plan["id"])
+    if stage == "paper":
+        form = plan["form"]
+        cases = args.case or list(form["cases"])
+        check(len(cases) == len(set(cases)), "重复发布场景")
+        for key in cases:
+            check(key in form["cases"], f"未登记场景 {key}")
+            asset = form["cases"][key]["asset"]
+            check(form["assets"][asset]["access"] == "verified", f"{key} 资源尚未核实")
+        event["cases"] = cases
+    return event
 
 
 def transition(s, args):
@@ -159,6 +189,15 @@ def transition(s, args):
     allowed, phase = STEPS[op]
     check(info.get("phase", "off") in allowed, "当前阶段不能进行该交接，请查看 status")
     check(args.outcome is None or op == "deliver", "只有 deliver 可指定 outcome")
+    check(
+        not (args.stage or args.pilot_reason) or op == "publish",
+        "仅 publish 可指定实验阶段或例外原因",
+    )
+    check(
+        not args.case or (op == "publish" and args.stage == "paper"),
+        "仅 paper 发布可指定场景",
+    )
+    check(not args.result or op == "finish", "仅 finish 可指定结题层次")
     if op == "start":
         check(number > info.get("round", 0), "请使用新的正整数轮次")
         check(
@@ -174,6 +213,13 @@ def transition(s, args):
     )
     if op == "publish":
         event["planner"] = manifest(base, "planner")
+        event.update(publish(s, args))
+    if op in ("take", "deliver", "finish"):
+        event.update(
+            stage=info.get("stage"),
+            benchmark=info.get("benchmark"),
+            cases=info.get("cases", []),
+        )
     if op in ("take", "deliver", "next", "finish") and info["phase"] != "planning":
         verify(s, base, "planner")
     if op == "deliver":
@@ -183,6 +229,12 @@ def transition(s, args):
             check(
                 all(j["state"] != "started" for j in event["jobs"]),
                 "本轮有未结算任务，核实中断后请用 partial 或 blocked 如实交付",
+            )
+            missing = set(info["cases"]) - {job.get("case") for job in event["jobs"]}
+            check(
+                not missing,
+                "本轮缺少正式运行，请补齐或按实交付 partial / blocked · "
+                + ", ".join(sorted(missing)),
             )
         event["executor"] = manifest(base, "executor")
     if op in ("next", "finish"):
@@ -195,6 +247,25 @@ def transition(s, args):
             ).fetchone(),
             "请先用 decide 登记本轮研究决策",
         )
+        if info.get("benchmark") and args.result not in ("stopped", "resource"):
+            review_seq = benchmarks.latest(s, "readiness")[0]
+            check(
+                review_seq > max(info["seq"], benchmarks.latest(s, "benchmark")[0])
+                and benchmarks.latest(s, "decision")[0] > review_seq
+                and readiness.status(s)["state"]
+                not in ("待重新复评", "待重新对标", "证据异常"),
+                "请由 Gemini 按本轮结果更新 readiness 后登记 decide，保留未解决缺口",
+            )
+    if op == "finish":
+        check(args.result, "请用 --result 说明结题层次，提前结束可用 stopped 或 resource")
+        if args.result in ("empirical", "submission"):
+            check(info.get("outcome") not in ("partial", "blocked"), "本轮未完整交付")
+        state = readiness.require(s, args.result)
+        if args.result == "submission":
+            check(
+                s.events("decision")[-1]["choice"] == "投稿准备", "请先登记 decide 投稿准备"
+            )
+        event.update(result=args.result, readiness=state)
     if op == "next":
         event["previous"] = event["folder"]
         base = base.with_name(f"round_{number + 1:03d}")
@@ -238,6 +309,15 @@ def snapshot(s, state):
         "",
         "本页由账本生成。以实时 status 为准。",
     ]
+    lines += [
+        "",
+        f"实验阶段 {info.get('stage') or '待定'} · 对标 {info.get('benchmark') or '待核对'}",
+    ]
+    if info.get("cases"):
+        lines += ["", "本轮正式场景　" + "、".join(info["cases"])]
+    if info.get("result"):
+        lines += ["", "结题层次　" + readiness.RESULTS[info["result"]]]
+    lines += ["", *readiness.lines(state["readiness"])]
     if info["mode"] == "collaborative":
         if (s.dir / "onboarding").is_dir():
             lines += ["", "首次接手请按编号读 [交接资料](onboarding/)。"]

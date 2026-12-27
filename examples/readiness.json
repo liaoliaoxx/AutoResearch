@@ -1,0 +1,69 @@
+{
+  "benchmark": "b3e17fcbd72d1",
+  "stage": "mechanism",
+  "risk": "合成误差分布与部署偏差",
+  "next": "收窄主张并补真实读数",
+  "checks": {
+    "benchmark": {
+      "state": "no",
+      "reason": "仅有合成教材",
+      "runs": [
+        "spikes"
+      ]
+    },
+    "model": {
+      "state": "na",
+      "reason": "固定汇总器"
+    },
+    "task": {
+      "state": "unknown",
+      "reason": "符合决策单位"
+    },
+    "scale": {
+      "state": "unknown",
+      "reason": "三次观测相关"
+    },
+    "baselines": {
+      "state": "unknown",
+      "reason": "简单替代"
+    },
+    "transfer": {
+      "state": "no",
+      "reason": "收益在无异常组反转",
+      "runs": [
+        "boundary"
+      ]
+    },
+    "fairness": {
+      "state": "yes",
+      "reason": "两种决策使用相同读数",
+      "runs": [
+        "spikes",
+        "boundary"
+      ]
+    },
+    "statistics": {
+      "state": "unknown",
+      "reason": "量化波动"
+    },
+    "cost": {
+      "state": "unknown",
+      "reason": "未主张提速"
+    },
+    "claims": {
+      "state": "no",
+      "reason": "相反结果推翻主张",
+      "runs": [
+        "spikes",
+        "boundary"
+      ]
+    },
+    "boundary": {
+      "state": "yes",
+      "reason": "已测对称误差组",
+      "runs": [
+        "boundary"
+      ]
+    }
+  }
+}

@@ -14,12 +14,18 @@
 
 - 读 [路径选择](docs/routes.md)、[方向复评](docs/scope.md) 和[实验协议](docs/protocol.md)。明确研究对象、决策、最近工作、最强简单对照与停止条件。由你负责检查数学、数据划分、信息可见性、评价口径与科学有效性。优先低预算、免训练、可复现的设计。
 - 在 workflow.folder 下完成 planner/ 的五份文档。没有推导或其他不适用项时写明原因。按[任务单清单](docs/collaboration.md)把全部参数、必要分支和验收写入 task.md，附相对路径。禁止把选择研究方案、增加对照或评议理论留给执行方。正式配对实验先登记 route、card，写明对应编号和基线原文。通过 status 确认预算，按已有用户授权用 budget 登记所需本地运行，保留重试空间。
-- 用 `python3 ar.py ID collab publish N` 发布，确认 ready。已发布的 planner/ 保持原样。回复用户一行通知 Codex 的话即可。没有需要执行的工作时，可以直接完成研究决定并结题。
+- 用 `python3 ar.py ID collab publish N --stage 阶段` 发布，确认 ready。已发布的 planner/ 保持原样。回复用户一行通知 Codex 的话即可。没有需要执行的工作时，可以直接完成研究决定并结题。
 
 ## review · 一次完成复评和再规划
 
 - 先读 executor/execution_report.md、reproduce.md、运行结果、代码及失败记录。对照任务单与预设标准自行核实技术细节，解释负结果。对配对任务复核 audit、report。更新 review/ 四份文档、课题上下文、问题、贡献、决定、失败记录和必要的 paper/ 内容。
 - 按证据更新 scope，在课题目录外的仓库根执行 `python3 ar.py ID scope projects/ID/scope.json` 和 decide。没有具备复评条件的研究材料时写明限制，使用补证或重审等合适的决定。不得为了推进轮次登记无依据的「继续」。
-- 需要补做或新实验时执行 `python3 ar.py ID collab next N`，**在同一次会话继续完成新一轮规划并 publish**，随后才通知用户找 Codex。无需执行时直接写作、综合或停止，完成 research_decision.md 和 decide 后执行 `python3 ar.py ID collab finish N`。不要让用户承担文件整理或再转述。
+- 需要补做或新实验时执行 `python3 ar.py ID collab next N`，**在同一次会话继续完成新一轮规划并 publish**，随后才通知用户找 Codex。无需执行时直接写作、综合或停止，完成 research_decision.md 和 decide 后执行 `python3 ar.py ID collab finish N --result 层次`。不要让用户承担文件整理或再转述。
 
 工具维护如有代码改动，遵循 AGENTS.md 的测试和本地提交约定。课题资料留在被忽略的 projects/ 内。
+
+## 每个新旧课题的必经步骤
+
+1. 规划与复评均读 [同行标准与投稿前复核](docs/quality.md)。先检查 status.readiness 和 gaps。对照最近同方向顶会原文及直接竞争方法，自动查可复用预测、模型、轨迹和日志，核实版本、访问、泄漏和费用。三路分别估 pilots 和 full_costs。优先低训练开销和可复用资源。按主张选真实任务、规模、现代模型与强对照。受限就记录待核项、替代方案和外推代价。
+2. 自行编写并登记 benchmark。发布时明确 --stage pilot、mechanism 或 paper。在 task.md 写明对标编号、场景、允许资源和缺口验收。只有未完成对标的小试才用 --pilot-reason 说明缘由。paper 任务逐项给出预登记 case 与协议字段，分批验证时发布命令重复指定 --case 选择本轮子集。不得把科学选择交给 Codex。
+3. 交付后核查执行事实与反例，更新 scope、readiness 和 decide。即使结果为负也做逐项复评。机制证据成立且用户目标为完整论文时，优先在已授权资源内新开轮次补正式场景，避免同质小试。资源不足如实说明。写作前核对 gaps，模拟审稿并保存意见与回应。finish 必须用 --result 声明实际结题层次。仅投稿准备可用 submission，先登记 decide 投稿准备。遵循用户要求的研究终点和[最新交接命令](docs/collaboration.md)。

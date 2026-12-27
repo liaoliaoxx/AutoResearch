@@ -35,7 +35,7 @@ def status(study):
     withdrawn = (
         decision
         and review["state"] == "可复验"
-        and json.loads(decision["body"])["choice"] != "继续"
+        and json.loads(decision["body"])["choice"] not in ("继续", "投稿准备")
     )
     if newer or withdrawn:
         return dict(

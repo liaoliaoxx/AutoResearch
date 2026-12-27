@@ -1,0 +1,50 @@
+{
+  "route": "r22ecdeb873f1",
+  "claim": "替换后在两类噪声下均降低绝对误差。",
+  "selection": "离线流程教材，所有数字仅供测试。实际课题须查证近期同方向代表工作与最直接竞争方法。",
+  "peers": {
+    "p27f7a75b48ca": {
+      "relation": "related", "depth": "abstract", "venue": "合成教材",
+      "location": "样例材料第 1 条", "task": "稳健估计",
+      "data": "合成读数，规模未说明", "model": "三读数汇总器",
+      "baselines": "同预算均值", "protocol": "三次测量",
+      "metrics": "需核对误差口径", "ablations": "未说明",
+      "transfer": "未覆盖真实传感器", "resources": "未报告",
+      "assets": "本地读数样例", "risks": "异常比例可能与部署不同"
+    }
+  },
+  "resources": {
+    "pilot": "手算一个极端读数", "training": "无", "inference": "离线重放",
+    "cpu": "单核，估计每组不足 10 秒", "gpu": "无", "storage": "本地 1 MB",
+    "network": "离线", "runs": 2, "seconds": 10, "calls": 0,
+    "fallback": "缺少第二组时保留单条件结果，撤回跨噪声外推。"
+  },
+  "assets": {
+    "readings": {
+      "kind": "测量缓存", "access": "verified", "source": "examples/spikes.jsonl",
+      "version": "教学版 1", "license": "自造教材", "integrity": "12 个独立编号，每项 3 个读数",
+      "leakage": "目标仅用于事后评分", "fit": "仅供异常条件流程演示"
+    }
+  },
+  "cases": {
+    "outlier": {
+      "asset": "readings", "dataset": "教学异常组", "model": "三读数汇总器",
+      "task": "稳健估计", "split": "固定异常组", "baseline": "三次取均值",
+      "metric": "Mean absolute error", "guard": "每个对象的读数数量", "min_pairs": 12,
+      "direction": "min", "min_gain": 0.05, "max_extra": 0
+    }
+  },
+  "standards": {
+    "benchmark": {"level":"required", "target":"代表性读数集", "why":"人工构造仅用于教学", "sources":["p27f7a75b48ca"]},
+    "model": {"level":"na", "target":"限定汇总器", "why":"无上游学习模型", "sources":["p27f7a75b48ca"]},
+    "task": {"level":"required", "target":"按对象汇总", "why":"符合决策单位", "sources":["p27f7a75b48ca"]},
+    "scale": {"level":"required", "target":"独立对象计数", "why":"三次观测相关", "sources":["p27f7a75b48ca"]},
+    "baselines": {"level":"required", "target":"同预算均值", "why":"简单替代", "sources":["p27f7a75b48ca"]},
+    "transfer": {"level":"required", "target":"两类噪声", "why":"主张覆盖两类", "sources":["p27f7a75b48ca"]},
+    "fairness": {"level":"required", "target":"同样三个读数", "why":"对齐可见信息", "sources":["p27f7a75b48ca"]},
+    "statistics": {"level":"required", "target":"配对区间", "why":"量化波动", "sources":["p27f7a75b48ca"]},
+    "cost": {"level":"recommended", "target":"实测延迟", "why":"未主张提速", "sources":["p27f7a75b48ca"]},
+    "claims": {"level":"required", "target":"逐组增益", "why":"合并会隐藏反转", "sources":["p27f7a75b48ca"]},
+    "boundary": {"level":"required", "target":"无异常组", "why":"可能失效", "sources":["p27f7a75b48ca"]}
+  }
+}

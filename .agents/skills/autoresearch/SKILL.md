@@ -11,6 +11,12 @@ description: 在 AutoResearch 仓库中用 Codex 和本地研究账本推进低�
 
 续做先执行 `python3 ar.py ID status`，读 `projects/ID/progress.md`、brief.md、已有的 handoff.md 和其中指向的最新研究笔记。对 started 或 failed 任务通过 `show 任务ID` 和运行目录核实，先搞清楚是否已消耗资源。不要自动重发。已排除方案只在出现新证据时重开。
 
+## 自主课题默认执行的质量标准
+
+先读[同行标准与投稿前复核](../../../docs/quality.md)。不需要用户另行要求。每次接手同时读 status.readiness 和 gaps。立项时查同方向近期顶会原文、直接竞争基线、真实任务和可复用资产，比较三条路线的探索与完整成本。选路后自行编写并登记 benchmark。缺少来源时明确记录，先做可核实的探索。
+
+按 pilot、mechanism、paper 推进至用户指定的阶段。低资源优先限制训练和额外计算，完整评测按同行和主张选规模与模型。机制通过后主动补足缺失的正式场景。每轮先 scope 后 readiness 再 decide，交接和写作注明证据层次、缺口、资源及下一步。资源不足时核实替代结果能支持什么。完整论文须模拟审稿并记录回应，只有通过复核才能登记投稿准备。
+
 ## 研究方向复评
 
 选路后先读[方向复评协议](../../../docs/scope.md)，用真实证据创建课题内的 scope.json，提交 `python3 ar.py ID scope projects/ID/scope.json`。每轮结果汇总后更新一次，续研、扩大实验、改变主张和写作前检查 status.scope。待首评、待复评或有新外部证据时先重评。操作由助手完成，缺失信息用 unknown 并给出验证方法。不要把填表交给用户。

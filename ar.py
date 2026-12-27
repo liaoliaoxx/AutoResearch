@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
-from lab import collab, model, papers, probe, routes, scope
+from lab import benchmarks, collab, model, papers, probe, readiness, routes, scope
 from lab.core import HOME, Study, check, clean, encode, records, slug
 
 
@@ -29,6 +29,10 @@ def arguments():
     p.add_argument("step", choices=collab.STEPS)
     p.add_argument("round", type=int, help="start 为起始轮次，其他操作为当前轮次")
     p.add_argument("--outcome", choices=["complete", "partial", "blocked"])
+    p.add_argument("--stage", choices=benchmarks.STAGES, help="publish 指定实验阶段")
+    p.add_argument("--case", action="append", help="paper 轮必做场景，可多次指定，默认全部")
+    p.add_argument("--pilot-reason", help="尚未对标时发布探索任务的原因")
+    p.add_argument("--result", choices=readiness.RESULTS, help="finish 指定结题层次")
     p = sub.add_parser("route", help="选择基线并自动匹配科研路径")
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("baseline", nargs="?", help="基线的操作与约束")
@@ -39,6 +43,12 @@ def arguments():
         p.add_argument("--" + name, type=int)
     p = sub.add_parser("scope", help="查看研究方向复评或提交新的复评 JSON")
     p.add_argument("file", nargs="?", type=Path)
+    for name in ("benchmark", "readiness"):
+        sub.add_parser(name, help="查看或登记同行标准 / 实证复评").add_argument(
+            "file", nargs="?", type=Path
+        )
+    sub.add_parser("gaps", help="核对实验缺口与资源")
+    sub.add_parser("assets", help="在课题内检索资源和文献线索").add_argument("query")
     sub.add_parser("tech").add_argument("query", nargs="?", default="")
     for name in ("status", "report", "history"):
         sub.add_parser(name)
@@ -55,7 +65,9 @@ def arguments():
     for name in ("audit", "show"):
         sub.add_parser(name).add_argument("id")
     p = sub.add_parser("decide")
-    p.add_argument("decision", choices=["继续", "收窄", "补证", "放弃", "修复", "重审"])
+    p.add_argument(
+        "decision", choices=["继续", "收窄", "补证", "放弃", "修复", "重审", "投稿准备"]
+    )
     p.add_argument("reason")
     p.add_argument("next")
     p.add_argument("--run")
@@ -72,10 +84,23 @@ def execute(s, a):
     op = a.action
     if op == "collab":
         return collab.transition(s, a)
-    if op != "scope" or a.file:
+    if op not in ("scope", "benchmark", "readiness") or a.file:
         collab.guard(s, op)
     if op in ("status", "init"):
         return s.status()
+    if op == "benchmark":
+        if a.file:
+            return benchmarks.register(s, json.loads(a.file.read_bytes()))
+        return benchmarks.current(s)
+    if op == "assets":
+        return benchmarks.discovery(s, a.query)
+    if op in ("readiness", "gaps"):
+        if op == "readiness" and a.file:
+            return readiness.review(s, json.loads(a.file.read_bytes()))
+        result = readiness.status(s)
+        if op == "gaps":
+            return result
+        return dict(result, last_review=benchmarks.latest(s, "readiness")[1])
     if op == "route":
         profile = json.loads(a.file.read_bytes()) if a.file else a.baseline
         return routes.select(s, profile)
@@ -119,7 +144,9 @@ def execute(s, a):
         check(a.reason.strip() and a.next.strip(), "需要理由和下一步")
         if a.run:
             probe.audit(s, a.run)
-        if a.decision == "继续":
+        if a.decision == "投稿准备":
+            readiness.require(s, "submission")
+        if a.decision == "继续" or (a.decision == "投稿准备" and a.run):
             scope.check_continue(s, a.run)
         s.log("decision", choice=a.decision, reason=a.reason, next=a.next, run=a.run)
         return s.status()
@@ -133,7 +160,35 @@ def execute(s, a):
     raise ValueError(op)
 
 
+def portfolio():
+    rows = []
+    for db in sorted(HOME.glob("*/study.sqlite")):
+        name = db.parent.name
+        try:
+            study = Study(name, readonly=True)
+            with closing(study.db):
+                flow = collab.status(study)
+                state = readiness.status(study)
+                rows.append(
+                    dict(
+                        project=name,
+                        phase=flow.get("phase", "autonomous"),
+                        result=flow.get("result"),
+                        state=state["state"],
+                        ready=state["ready"],
+                        gaps=len(state["gaps"]),
+                        next=state["next"],
+                    )
+                )
+        except (ValueError, OSError, sqlite3.Error, KeyError, IndexError, TypeError) as exc:
+            rows.append(dict(project=name, error=str(exc)))
+    return rows
+
+
 def main():
+    if sys.argv[1:] == ["portfolio"]:
+        print(json.dumps(portfolio(), ensure_ascii=False, indent=2))
+        return
     if sys.argv[1:] == ["list"]:
         print(encode(sorted(p.parent.name for p in HOME.glob("*/study.sqlite"))))
         return

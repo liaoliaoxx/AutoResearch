@@ -50,11 +50,13 @@ COSTS = ("cpu", "replay", "small", "train", "blocked")
 
 def match(profile):
     required(profile, "baseline")
-    allowed = {"baseline", "level", "pilots", "no_train"}.union(*FIELDS.values())
+    allowed = {"baseline", "level", "pilots", "full_costs", "no_train"}.union(
+        *FIELDS.values()
+    )
     check(not profile.keys() - allowed, "未知基线字段，请检查 routes.md")
     no_train = profile.get("no_train", False)
     check(type(no_train) is bool, "no_train 应为布尔值")
-    for k in profile.keys() - {"pilots", "no_train"}:
+    for k in profile.keys() - {"pilots", "full_costs", "no_train"}:
         required(profile, k)
     level = profile.get("level", "unknown")
     check(
@@ -68,6 +70,11 @@ def match(profile):
         and all(v in COSTS for v in pilots.values()),
         "pilots 路径或成本类型无效",
     )
+    costs = profile.get("full_costs", {})
+    check(isinstance(costs, dict) and costs.keys() <= NAMES.keys(), "full_costs 路径无效")
+    for item in costs.values():
+        required(item, "estimate fallback status")
+        check(item["status"] in ("feasible", "unknown", "blocked"), "完整实验可行性无效")
     text = profile["baseline"].lower().replace("_", " ")
     hints = {k: bool(re.search(v, text)) for k, v in CUES.items()}
     system = level == "system" or (re.search(SYSTEM, text) and not hints["efficiency"])
@@ -84,7 +91,9 @@ def match(profile):
         missing = [step for field, step in fields.items() if field not in profile]
         pilot = pilots.get(k)
         denied = None
-        if pilot == "blocked":
+        if costs.get(k, {}).get("status") == "blocked":
+            denied = "论文级验证超出当前约束，先核查替代方案"
+        elif pilot == "blocked":
             denied = "当前没有预算内可执行的验证"
         elif no_train and pilot in (None, "train"):
             denied = "首试需训练，超出免训练约束" if pilot else "需先确认首试可以免训练"
@@ -126,17 +135,22 @@ def match(profile):
                 evidence=evidence,
                 missing=missing,
                 pilot=pilot,
+                **({"full_cost": costs.get(k)} if costs else {}),
                 excluded=denied,
                 reason=reason,
                 cost_label=cost_labels.get(pilot, "待估"),
             )
         )
 
+    def feasible(row):
+        return (row.get("full_cost") or {}).get("status") == "feasible"
+
     def rank(row):
         cost = COSTS.index(row["pilot"]) if row["pilot"] else 2.5
         # Wording alone must not break a tie between documented mechanisms.
         return (
             row["strength"],
+            feasible(row),
             -cost,
             not row["missing"],
             row["strength"] == 1 and row["signal"],
@@ -169,6 +183,8 @@ def match(profile):
                 if top["strength"] > 1
                 else "仅基线描述提供了方向线索，请核对实现。"
             )
+        elif feasible(top) and not feasible(other):
+            why = "关键证据同级，优先选择已核实完整实验资源的路径。"
         elif top["pilot"] != other["pilot"]:
             why = "关键证据同级，优先选择首轮验证成本更低的路径。"
         elif not top["missing"] and other["missing"]:
@@ -231,4 +247,9 @@ def lines(plan):
         out.extend([plan["reason"], ""])
     for row in plan["alternatives"]:
         out.append(f"- {row['name']}（{row['cost_label']}）　{row['reason']}")
+        if row.get("full_cost"):
+            full = row["full_cost"]
+            out.append(
+                f"  - 完整实验 {full['status']} · {full['estimate']} · {full['fallback']}"
+            )
     return out + ["", "下一步　" + plan["next"], "", "停止条件　" + plan["stop"], ""]

@@ -11,11 +11,11 @@
 | 当前状态 | 谁操作 | 动作 | 完成后 |
 |---|---|---|---|
 | autonomous 或 finished | 用户指定开启 | `python3 ar.py trial collab start 1`，已有五轮则用 6 | planning |
-| planning | Gemini | 完成 planner/，执行 `python3 ar.py trial collab publish N` | ready |
+| planning | Gemini | 完成 planner/，执行 `python3 ar.py trial collab publish N --stage 阶段` | ready |
 | ready | Codex | `python3 ar.py trial collab take N` | executing |
 | executing | Codex | 完成 executor/，执行 `python3 ar.py trial collab deliver N` | review |
 | review | Gemini | 复评、登记决定，执行 `python3 ar.py trial collab next N` | planning，自动创建 N+1，由 Gemini 接着规划、发布 |
-| review 或 planning | Gemini | 登记决定后执行 `python3 ar.py trial collab finish N` | finished，保留协作记录 |
+| review 或 planning | Gemini | 登记决定后执行 `python3 ar.py trial collab finish N --result 层次` | finished，保留协作记录 |
 
 - 仅在用户明确切回自主研究时执行 `python3 ar.py trial collab solo N`。不会删除记录。重启协作使用更大的轮号。未开启协作的课题保持原流程。
 - 通过同一 SQLite 账本记录轮次、当前步骤、文件摘要和本轮新增的任务编号。STATUS.md 自动生成，手写内容放到对应文件。上轮决定可在 STATUS.md 的最近交接中找到。模式与轮号优先于历史手写计划。
@@ -23,6 +23,15 @@
 - 规划和复评阶段可登记 route、card、scope 和 decide。执行阶段可 run，API 发送仍须额外有用户授权。技术卡没有绑定路线时，基线须与已登记画像一致。授权内预算用 budget 记录累计上限。没有新增预算的交接不会消耗运行次数。
 - 任务中断时恢复 executing，不重复 take。先查 show、运行目录及任务状态。完整交付默认 complete。部分完成用 `--outcome partial`，无法执行用 `--outcome blocked`。先确认中断任务已停止，保留状态不明的原记录。执行结果统一交给 Gemini。补做用 next 开新轮。已完成的配对运行会重新审计，专用分析和非配对任务由报告列出输入、命令与文件。结果为负也可完整交付。
 - 结束或开下一轮都须有本次规划或交付后的 decide 和 review/research_decision.md。日常补证可用 `python3 ar.py trial decide 补证 '已观察的事实' '下一项验证'`。正式继续仍受[方向复评](scope.md)约束。交接流程不改变原研究证据要求。
+
+## 实验阶段和结题层次
+
+所有新旧课题执行[同行对标和实证复评](quality.md)。Gemini 在 planning 或 review 登记 benchmark 和 readiness。其他阶段只读。自动状态和建议没有新增授权。
+
+- 发布前选定对标，给 publish 指定 --stage pilot、mechanism 或 paper，省略时为 pilot。无对标时只可用 `collab publish N --stage pilot --pilot-reason '先核实最小反例，尚缺同行原文'` 发布探索，记录原因。旧轮无需改写。paper 默认发布全部场景，分批时重复使用 `--case 场景编号`，所选资源均须已核实。任务单写明编号、每个 case、正式运行与辅助核验、资源使用和未完成分支。
+- Codex 按流程领取，正式协议带 stage 与 case。同一轮可有更早阶段的补充验证。执行方只交付已指派的事实，逐项列出证据路径和实际成本。complete 仅说明本轮执行完成。paper 轮每个发布场景都要有本轮审计成功的正式运行，缺失时交付 partial 或 blocked。
+- Gemini 逐项核对新交付。已绑定对标的轮次在 next 或正常结题之前先更新 scope 和 readiness，再用 decide 记录研究决定。即使有缺口仍可 next 补证。受限归档或提前停止可直接明确记录原因和缺口。
+- finish 必须带 --result，选择 stopped（停止）、pilot（初步验证）、mechanism（机制验证及边界有据）、resource（资源受限）、empirical（完成论文级实证）、submission（已完成投稿前复核）。后两项要求完整交付和当前实证检查通过。submission 还要求审稿文件、回应和最近一次 decide 投稿准备。finished 保留结果层次和当时的缺口。不得仅凭 finished 宣称可以投稿。
 
 ## 任务单清单
 

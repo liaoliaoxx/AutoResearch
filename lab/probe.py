@@ -7,9 +7,10 @@ import random
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from . import routes, scope, tradeoff
+from . import benchmarks, readiness, routes, scope, tradeoff
 from .core import check, digest, encode, number, records, required, slug, write
 
 
@@ -257,7 +258,10 @@ def run(study, path):
     folder = study.dir / "runs" / jid
     check(not folder.exists(), "已有同名实验目录，请检查旧记录")
     with study.db:
-        meta["route"] = routes.for_run(study, p["baseline"], card)
+        meta.update(benchmarks.bind(study, p, len(data)))
+        route = routes.for_run(study, p["baseline"], card)
+        check(meta.get("route", route) == route, "论文级实验须绑定场景预登记路径")
+        meta["route"] = route
     study.reserve(jid, "runs", meta)
     try:
         folder.mkdir()
@@ -273,6 +277,7 @@ def run(study, path):
             (folder / "pairs.jsonl").open("wb") as out,
             (folder / "stderr.log").open("wb") as err,
         ):
+            start = time.monotonic()
             result = subprocess.run(
                 [sys.executable, "-I", "probe.py", "input.jsonl"],
                 cwd=folder,
@@ -283,6 +288,7 @@ def run(study, path):
                 stderr=err,
                 timeout=meta["timeout"],
             )
+        meta["elapsed_seconds"] = time.monotonic() - start
         check(result.returncode == 0, f"执行失败，详见 {folder}/stderr.log")
         h = hashes(folder)
         check(
@@ -301,18 +307,17 @@ def run(study, path):
         raise
 
 
-def audit(study, jid):
+def verify(study, jid):
+    """Verify the frozen files without bootstrapping again on every status read."""
     job = study.job(slug(jid))
     check(job and job["state"] == "ok" and job["kind"] == "runs", "引用的实验未成功完成")
     folder = study.dir / "runs" / jid
     meta = json.loads(job["data"])
     check(hashes(folder) == meta["hashes"], f"{jid} 文件已改变，停止引用")
-    summary = compute(folder)
+    summary = meta["summary"]
     check(
-        summary
-        == meta["summary"]
-        == json.loads((folder / "summary.json").read_text(encoding="utf8")),
-        f"{jid} 重算不一致",
+        summary == json.loads((folder / "summary.json").read_text(encoding="utf8")),
+        f"{jid} 摘要已改变",
     )
     p = json.loads((folder / "protocol.json").read_bytes())
     check(
@@ -322,13 +327,21 @@ def audit(study, jid):
     return p, summary
 
 
+def audit(study, jid):
+    protocol, summary = verify(study, jid)
+    check(summary == compute(study.dir / "runs" / jid), f"{jid} 重算不一致")
+    return protocol, summary
+
+
 def report(study):
+    state = study.status()
     lines = [
         "# " + study.config["topic"],
         "",
         "自动生成的证据清单，解释和论文正文另存。",
         "",
-        *scope.lines(scope.status(study)),
+        *readiness.lines(state["readiness"]),
+        *scope.lines(state["scope"]),
     ]
     plans = {x["id"]: x for x in study.events("route")}
     if plans:
@@ -364,7 +377,7 @@ def report(study):
         lines += [""]
     lines += ["## 实验与反例", ""]
     completed = 0
-    for job in study.status()["jobs"]:
+    for job in state["jobs"]:
         if job["kind"] != "runs":
             continue
         jid = job["id"]
@@ -372,12 +385,21 @@ def report(study):
             lines += [f"- {jid} · {job['state']} · 无有效测量", ""]
             continue
         p, s = audit(study, jid)
-        selected = json.loads(study.job(jid)["data"]).get("route", "旧版未记录")
+        meta = json.loads(study.job(jid)["data"])
+        selected = meta.get("route", "旧版未记录")
         completed += 1
         lo, hi = s["interval"]
+        lines += [f"### {jid} · {p['card']} · {s['verdict']}", ""]
+        stage = meta.get("stage", "旧版未分级")
+        if "case" in meta:
+            stage += f" · {meta['case']} · {meta['benchmark']}"
+        lines += [f"阶段 {stage}", ""]
+        if "elapsed_seconds" in meta:
+            lines += [
+                f"脚本墙钟时间 {meta['elapsed_seconds']:.4g} 秒（含启动与输入输出）。",
+                "",
+            ]
         lines += [
-            f"### {jid} · {p['card']} · {s['verdict']}",
-            "",
             f"路径记录 {selected}。{p['scope']}",
             "",
             f"{p['baseline']} → {p['change']}。主指标 {p['metric']}（{p['direction']}）。",

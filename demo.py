@@ -30,6 +30,7 @@ cli("import", "examples/papers.jsonl")
 assert cli("search", "稳健")[0]["source"] == "local"
 cli("route", "--file", "examples/math.json")
 cli("card", "examples/card.json")
+cli("benchmark", "examples/benchmark.json")
 for label in ("spikes", "boundary"):
     result = cli("run", f"examples/{label}.json")
     print(f"{label} · n={result['n']} · 增益 {result['gain']:+.3f} · {result['verdict']}")
@@ -55,6 +56,9 @@ if result["gain"] < 0:
         "--run",
         "boundary",
     )
+quality = cli("readiness", "examples/readiness.json")
+assert not quality["ready"] and not quality["empirical"]
+print("实证复评", quality["state"], quality["next"])
 print("演示报告", cli("report"))
 
 study = "comparison"
