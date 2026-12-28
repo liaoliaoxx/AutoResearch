@@ -20,9 +20,12 @@ def positive(text):
 def main():
     parser = argparse.ArgumentParser(description='AutoResearch Commander · 前台调度')
     commands = parser.add_subparsers(dest='action', required=True)
-    for action in ('start', 'resume', 'pause', 'status', 'report'):
+    for action in ('start', 'resume', 'pause', 'status', 'report', 'select-figures'):
         p = commands.add_parser(action)
         p.add_argument('id')
+        if action == 'select-figures':
+            p.add_argument('--gallery', required=True, help='当前选图页的图库编号')
+            p.add_argument('numbers', nargs='+', type=positive, help='1–2 个图号，第一张为主')
         if action == 'start':
             p.add_argument('--topic', required=True)
             p.add_argument('--target', default='待选择')
@@ -50,6 +53,8 @@ def main():
           '请指定由 Commander 建立的课题')
     if args.action == 'pause':
         (folder / 'pause').touch()
+    elif args.action == 'select-figures':
+        commander.select_figures(args, folder)
     elif getattr(args, 'trust_tools', False) or getattr(args, 'advice_only', False):
         commander.run(args, folder)
     elif args.action in ('start', 'resume'):

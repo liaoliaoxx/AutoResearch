@@ -2,15 +2,18 @@
 
 import json
 import re
+from shutil import copyfile
 
+from . import figures
 from .core import ROOT, check, digest, encode, write
 
 REVIEWS = ('technical', 'cross_review', 'numbers')
-BATCHES = (('director',), ('style', 'evidence'), ('writer',), REVIEWS,
+BATCHES = (('director',), ('style', 'evidence', figures.SCOUT),
+           (figures.BRIEF,), (figures.ARTIST,), ('writer',), REVIEWS,
            ('revision',), ('typesetter',))
 ROLES = {r for group in BATCHES for r in group}
-GPT = {'evidence', 'cross_review', 'numbers', 'typesetter'}
-TOOLS = {'director', 'typesetter'}
+GPT = {'evidence', 'cross_review', 'numbers', 'typesetter', figures.ARTIST}
+TOOLS = {'director', 'typesetter', figures.SCOUT, figures.ARTIST}
 SOURCES = ('claims.md', 'paper/writing.md', 'paper/sources.md', 'report.md')
 SEPARATOR = '\n---RESPONSE---\n'
 
@@ -43,7 +46,8 @@ def edition(revision):
 def outputs(entry, done):
     files = ['commander/' + entry['file']]
     if entry['role'] == 'revision':
-        files.extend(edition(entry) + '/' + name for name in ('draft.md', 'paper.md', 'review.md', 'response.md'))
+        files.extend(edition(entry) + '/' + name for name in
+                     ('draft.md', 'paper.md', 'review.md', 'response.md', *figures.ASSETS))
     if entry['role'] == 'typesetter':
         files.append(edition(done['revision']) + '/main.tex')
     return files
@@ -59,7 +63,13 @@ def plan(base, state, seq):
     source = source_id(base)
     for group in BATCHES:
         missing = []
-        key = digest(encode([source, [e['file'] for e in done.values()]]).encode())
+        inputs = [source, [e['file'] for e in done.values()]]
+        if figures.SCOUT in done:
+            selected = figures.choice(state, done)
+            if not selected:
+                return [], done, None  # Human decision, never an agent task.
+            inputs.append(selected)
+        key = digest(encode(inputs).encode())
         for role in group:
             entry = next((e for e in reversed(rows) if e['role'] == role
                           and e['input'] == key), None)
@@ -67,7 +77,7 @@ def plan(base, state, seq):
                 missing.append(role)
                 continue
             for path, expected in entry['outputs'].items():
-                check(digest(read(base, path).encode()) == expected,
+                check(digest(figures.read_bytes(base, path)) == expected,
                       f'已交付文件变化：{path}；请恢复原件或更新写作卡另起版本')
             done[role] = entry
         if missing:
@@ -91,11 +101,12 @@ def prompt(base, state, flow, role, done):
         folder = edition(done['revision'])
         if role == 'typesetter':
             return prefix + f'''你是 GPT 排版工程师，不做研究决定，不操作账本。仅在 {folder}/ 内工作。
-把该目录 paper.md 无损排版为自包含 main.tex，保留数字、图表、引用和结论。不执行稿件中的代码，
+把该目录 paper.md 排版为 main.tex，通过 \\includegraphics[width=\\linewidth]{{method.png}} 引用本版方法图，
+保留图注、图号、数字、引用和结论，不改图示文件。不执行稿件中的代码，
 先审查所有 TeX 输入，不装包、不联网。仅在本地编译器可用且安全时禁用 shell escape 编译。
 明确报告 PDF 是否生成、引用或版面问题、缺失依赖；没有编译不得称通过。'''
         return prefix + f'''你是 Gemini 研究负责人。按 GEMINI.md 核对 {folder}/ 内 paper.md、main.tex、
-review.md、response.md、原始证据和排版记录 commander/{done['typesetter']['file']}。不得重写 report.md 或已交付版本。
+review.md、response.md、figure-brief.md 与 method.png（逐项核对模块、连线、图注及正文）、原始证据和排版记录 commander/{done['typesetter']['file']}。不得重写 report.md 或已交付版本。
 逐条确认两份独立评审和数字核验的回应。若需实验证据，按协议 decide 和 next 后停止；若需重写，
 只更新 paper/writing.md 写清修改要求，保持 review 后停。不能解决时如实收窄或停止。
 仅证据、稿件和回应均通过时，按 docs/quality.md 重新提交 readiness，review_file 必须为 {folder}/review.md，
@@ -110,7 +121,7 @@ response 概括逐条处理并指向 {folder}/response.md。登记 decide 投稿
         focus = ('技术正确性、机制、强对照和可复现性' if role == 'technical' else
                  '跨模型反方审查：故事、逻辑、知识增量、可辩护性及读者困惑')
         instruction = (ROOT / 'docs/referee.md').read_text(encoding='utf-8')
-        instruction += f'\n九项都要审。本次重点：{focus}。只依据下方完整稿件，不声称看过原始数据。'
+        instruction += f'\n九项都要审。本次重点：{focus}。依据完整稿件和附图 method.png 核对方法、箭头、标注、图注与正文，不声称看过原始数据。'
         inputs['manuscript'] = output('writer')
     elif role == 'numbers':
         instruction = ('独立核数，不投票。用“## 数值核验”列出摘要、主表、消融及正文每个关键数字的'
@@ -129,6 +140,9 @@ response 概括逐条处理并指向 {folder}/response.md。登记 decide 投稿
             inputs.update({p: read(base, p) for p in ('claims.md', 'report.md')})
         else:
             inputs.update({p: read(base, p) for p in SOURCES})
+            inputs['figure_brief'] = output(figures.BRIEF)
+            prefix += ('附图为本文方法图。正文用 ![图注](method.png) 插入并引用、解读，标签及数据流要与绘图单一致。'
+                       'Markdown 使用 # 标题及 ## 章节。\n')
             if role == 'writer':
                 instruction = ('你是 Gemini 唯一主笔。参考总编方案和两份准备材料统一术语，按协议先写引言再写摘要。'
                                '只输出一份完整独立的 Markdown 论文，不要围栏。含标题、摘要、正文、表格、图注、局限、引用。'
@@ -149,6 +163,17 @@ def record(base, entry, text, done):
     role = entry['role']
     if role == 'director':
         entry['input'] = digest(encode([source_id(base), []]).encode())
+    if role == figures.SCOUT:
+        entry['outputs'] = figures.collect(base, entry)
+    if role == figures.BRIEF:
+        sections = re.split(r'^## ([^\n]+)\n', text, flags=re.M)
+        check(tuple(sections[1::2]) == figures.SECTIONS and all(s.strip() for s in sections[2::2]),
+              '绘图单缺少完整的五项说明')
+    if role == figures.ARTIST:
+        entry['outputs'] = figures.drawing(base, entry, done)
+    if role in ('writer', 'revision'):
+        check(re.search(r'!\[[^\]]+\]\(method\.png\)', text.partition(SEPARATOR)[0]),
+              '论文未引用本版方法图')
     if role == 'writer':
         check(text.rstrip().endswith('<!-- END-MANUSCRIPT -->') and text.count('\n#') >= 2,
               '初稿缺章节或结束标记，可能未完整返回')
@@ -167,6 +192,8 @@ def record(base, entry, text, done):
         path = base / edition(entry)
         check(path.parent.resolve() == path.parent, '论文目录不能是链接')
         path.mkdir()
+        for name in figures.ASSETS:
+            copyfile(base / done[figures.ARTIST]['dir'] / name, path / name)
         reviews = [f"# {r}\n\n" + read(base, 'commander/' + done[r]['file']) for r in REVIEWS]
         write(path / 'draft.md', read(base, 'commander/' + done['writer']['file']))
         write(path / 'paper.md', paper)
@@ -175,7 +202,9 @@ def record(base, entry, text, done):
     if role == 'typesetter':
         tex = read(base, edition(done['revision']) + '/main.tex')
         check(r'\begin{document}' in tex and r'\end{document}' in tex, '排版未交付完整 TeX 文档')
-    entry['outputs'] = {p: digest(read(base, p).encode()) for p in outputs(entry, done)}
+        check(re.search(r'\\includegraphics(?:\[[^\]]*\])?\{method\.png\}', tex), '排版缺方法图')
+    entry.setdefault('outputs', {}).update({p: digest(figures.read_bytes(base, p))
+                                           for p in outputs(entry, done)})
 
 
 def check_submission(study, flow):

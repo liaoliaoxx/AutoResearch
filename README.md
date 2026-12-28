@@ -47,7 +47,9 @@ python3 commander.py resume trial01 --advice-only
 
 `--trust-tools` 才允许自动规划、执行与复评；它授予子进程**非沙箱的本机命令和读写权限**，请先读授权说明。与下方手动模式二选一，不要并发操作同一课题。
 
-以 `--goal submission` 运行 Commander 时，论文级实证通过后自动进入[论文团队流程](docs/commander.md)：Gemini 统一主笔，Gemini 技术评审和 GPT 交叉评审分别按[九维提示词](docs/referee.md)读完整初稿，GPT 独立核数，Gemini 修订回应，GPT 排版，再由 Gemini 决定能否结题。需额外预留 7 批、10 个启动名额；不依赖 `--advisors`。只有 `--trust-tools` 可进入此流程。
+以 `--goal submission` 运行 Commander 时，论文级实证通过后自动进入[论文团队流程](docs/commander.md)：Gemini 统一主笔，Gemini 技术评审和 GPT 交叉评审分别按[九维提示词](docs/referee.md)读完整初稿，GPT 独立核数，Gemini 修订回应，GPT 排版，再由 Gemini 决定能否结题。需额外预留 9 批、13 个启动名额；不依赖 `--advisors`。只有 `--trust-tools` 可进入此流程。
+
+**方法图由你选参考。** Gemini 调研 10 张同类顶会框架图后暂停。打开 `commander.py status` 返回的 `figures.page`，放大比较，告诉助手你要的 1–2 个图号，或复制选图命令。确认后再 `resume`，Gemini 整理科学内容，GPT 按单绘制原创 SVG 和高清 PNG。见[人工选图](docs/commander.md#人工选图)。
 
 ## Gemini CLI 与 Codex 协作
 

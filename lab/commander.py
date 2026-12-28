@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing, contextmanager
 
-from . import paper_team, pi_runner
+from . import figures, paper_team, pi_runner
 from .core import HOME, ROOT, Study, check, encode, now, slug, write
 
 # Frozen assignments are never amended by the coordinator or advisors.
@@ -141,21 +141,29 @@ def dispatch(folder, state, status, roles, timeout, done, key):
     for role in roles:
         use_gpt = role in ('commander', 'executor') or role in paper_team.GPT
         model = pi_runner.GPT if use_gpt else pi_runner.GEMINI
-        if role in paper_team.ROLES or role == 'finalizer':
+        entry = dict(seq=seq, role=role, model=model, started=now(), status='running',
+                     file=f"{len(state['history']) + 1:04d}-{role}.md")
+        if role in (figures.SCOUT, figures.BRIEF, figures.ARTIST):
+            if role != figures.BRIEF:
+                figures.prepare(folder.parent, entry, done)
+            if role != figures.SCOUT:
+                entry.update(gallery=done[figures.SCOUT]['gallery'], references=figures.choice(state, done))
+            text = figures.prompt(folder.parent, state, entry, done)
+            check(len(text.encode()) <= 180_000, '绘图材料过大，请精简')
+        elif role in paper_team.ROLES or role == 'finalizer':
             text = paper_team.prompt(folder.parent, state, status['workflow'], role, done)
         else:
             text = prompt(folder, status, state, role)
-        entry = dict(seq=seq, role=role, model=model, started=now(), status='running',
-                     file=f"{len(state['history']) + 1:04d}-{role}.md")
+        images = figures.images(folder.parent, state, role, done)
         if role in paper_team.ROLES:
             entry['input'] = key
         entry['tools'] = role in paper_team.TOOLS or role in ('planner', 'lead', 'executor', 'finalizer')
         state['history'].append(entry)
-        jobs.append((entry, text))
+        jobs.append((entry, text, images))
     save(folder, state)  # Reserve every launch before starting any processes.
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {pool.submit(pi_runner.invoke, e['model'], text, e['tools'],
-                               timeout): e for e, text in jobs}
+                               timeout, images): e for e, text, images in jobs}
         for future in as_completed(futures):
             e = futures[future]
             try:
@@ -168,7 +176,7 @@ def dispatch(folder, state, status, roles, timeout, done, key):
                 e.update(status='failed', error=str(exc))
             e['ended'] = now()
             save(folder, state)
-    check(all(e['status'] == 'ok' for e, _ in jobs), '调用失败，查看 report，核对后 resume')
+    check(all(e['status'] == 'ok' for e, _, _ in jobs), '调用失败，查看 report，核对后 resume')
 
 
 def run(args, folder):
@@ -218,6 +226,15 @@ def run(args, folder):
                 check(valid, '未完成预期交接，检查 report 与代理摘要后再恢复')
 
 
+def select_figures(args, folder):
+    with exclusive(folder):
+        state = load(folder)
+        check(not any(e['status'] == 'running' for e in state['history']), '请先核实中断的任务')
+        _, done, _ = pending(folder, snapshot(args.id), state)
+        figures.select(state, done, args.gallery, args.numbers)
+        save(folder, state)
+
+
 def summary(name, folder, detailed):
     state = load(folder)
     status = snapshot(name)
@@ -228,6 +245,10 @@ def summary(name, folder, detailed):
                   paused=(folder / 'pause').exists(), remaining=status['remaining'],
                   agents_left=left, next_agents=roles, insufficient=left < len(roles),
                   logs=str(folder), last=state['history'][-1] if state['history'] else None)
+    if figures.SCOUT in done:
+        result['figures'] = figures.info(folder.parent, state, done)
+        if result['figures']['waiting']:
+            result['workflow'] = dict(flow, owner='user', next='打开 figures.page，选择 1–2 张参考图')
     if 'revision' in done:
         result['edition'] = paper_team.edition(done['revision'])
     elif flow.get('result') == 'submission':

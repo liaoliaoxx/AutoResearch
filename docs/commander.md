@@ -32,23 +32,38 @@ GPT 指 `openai/gpt-6.3-astra`，Gemini 指 `google-ai-ultra/gemini-4-neon`。`-
 
 `--goal` 取 pilot、mechanism、empirical、submission（默认）。执行前若发布阶段超过目标则停派；研究是否达标仍按 [协作协议](collaboration.md) 和 [证据标准](quality.md) 判断。可提前停止；finished 不等于有论文，submission 不代表已提交或被录用。
 
-## 论文团队：不改变研究轮次的七批工作
+## 论文团队：九批工作，中间由用户选图
 
 目标为 `submission`、阶段 `review` 且 `readiness.empirical=true` 时自动进入。研究复评员更新实证后留在 review，后续按下表派发。与普通的 6000 字符顾问摘要不同，论文团队要发出完整材料；即使无工具的论文角色也不在 `--advice-only` 授权内。`--trust-tools` 会让两个供应商处理稿件及分配的研究材料，请先确认可外发。独立进程不共享会话。手动模式和其他研究目标不自动启动此流程。
 
 | 批次 | 角色与模型 | 输入和交付 |
 |---|---|---|
 | 1 | director · Gemini | 核对证据，准备 `claims.md`、`paper/writing.md`、`paper/sources.md` 和 `report.md`。写作卡明确语言、模板、范文和主线。 |
-| 2 | style · Gemini / evidence · GPT | 并行准备结构建议与主张、图表、运行映射。 |
-| 3 | writer · Gemini | 统一主笔写完整 Markdown，含图注、表格、引用。 |
-| 4 | technical · Gemini / cross_review · GPT / numbers · GPT | 同一份初稿并行交给两位[九维审稿人](referee.md)和独立核数员。前两者只见稿件及评审要求，互不看意见。核数员另见 claims 和报告，不代替 audit。 |
-| 5 | revision · Gemini | 读原稿、两份评审及核数意见，统一修订，逐条回应，保留未解决风险。 |
-| 6 | typesetter · GPT | 只在本版目录排版，交付 `main.tex`；本地有可用编译器且输入安全才尝试编译。是否生成 PDF 查排版记录。 |
-| 7 | finalizer · Gemini | 核实主张、原始结果、版本和回应，按实补实验、重写、停止或通过现有投稿前检查。 |
+| 2 | style · Gemini / evidence · GPT / figure_scout · Gemini | 并行准备写法、证据映射和 10 张相似框架原图。**停止派发，等用户选图。** |
+| 3 | figure_brief · Gemini | 读用户指定的 1–2 张图及本文依据，整理绘图单。不代用户选图。 |
+| 4 | figure_artist · GPT | 根据绘图单和相同顺序的参考图，画原创 `method.svg` 和高清 `method.png`。 |
+| 5 | writer · Gemini | 统一主笔写完整 Markdown，引用并解读方法图。 |
+| 6 | technical · Gemini / cross_review · GPT / numbers · GPT | 初稿和新图并行交给两位[九维审稿人](referee.md)，互不看意见。独立核数员另读初稿、claims 和报告，不代替 audit。 |
+| 7 | revision · Gemini | 读原稿、方法图、两份评审及核数意见，统一修订和逐条回应。 |
+| 8 | typesetter · GPT | 本版目录内排版，`main.tex` 引用 `method.png`；有编译器且安全才尝试编译。 |
+| 9 | finalizer · Gemini | 核实主张、图文、原始结果、版本和回应，按实补实验、重写、停止或结题。 |
 
-额外预留至少 10 个 Agent 名额和 7 批，例如累计已用 9 个可用 `python3 commander.py resume trial01 --trust-tools --steps 7 --max-agents 19`。第 2–5 批没有工具，按上下文计划传递材料；单文件超过 500000 字节或无工具提示超过 180000 字节时停止，不截断。评审只见文本，不等于核对图像或版式。标题格式与文件检查不能保证意见正确，必须人工或由负责人核实。
+额外预留至少 13 个启动名额，选图前 4 个、选图后 9 个。第 1、2（仅调研员）、4、8、9 批开放本机工具。无工具提示超过 180000 字节时不截断，停止派发。图片用 Pi `@文件` 附件；授权前确认可向两个模型提供所选原图和研究材料。程序检查格式、文件摘要、候选数与重复项，不自动判断来源真伪、许可或图意正确性。
 
-`status` 的 `next_agents` 给出下一批；`edition` 指向 `paper/edition-编号/`。目录内 `draft.md` 是送审原稿，`review.md` 汇总两份评审与核数，`paper.md` 是修订稿，`response.md` 是回应，`main.tex` 是排版源码。单份意见及排版日志见 `commander/`。结题前要用本版 `review_file` 登记 readiness。登记后上述五份文件改动会使实证复核过期，不自动重启已结束课题。
+### 人工选图
+
+第 2 批后 `python3 commander.py status trial01` 显示 `figures.waiting=true`、`figures.page` 和图库编号。打开本地选图页，点击放大，按顺序选主参考和可选辅助参考。告诉助手图号，或复制页面底部生成的命令在仓库根目录执行。页面不自动提交，反复 resume 也不会代选。
+
+```sh
+# 示例，图库编号由页面给出。不需要额外 API 或网页服务器。
+python3 commander.py select-figures trial01 --gallery 0123456789abcdef 7 2
+# 只登记选择，不会启动任何模型。确认后继续，按累计用量核对上限：
+python3 commander.py resume trial01 --trust-tools --steps 7 --max-agents 22
+```
+
+图库保存在 `paper/references-编号/`，含来源、页码、图号、借鉴理由和 10 张 PNG。收集不齐时查 report 与调研输出，保留已收集项后恢复。图库不得公开发布或直接入稿。选图按图库绑定，旧页命令不能用于新一版。结题前可重新选择，改变顺序也会使后续任务改用对应版本。方法图失败时保留原件；不要手动覆盖目录。实际图意由 Gemini 按[绘图协议](writing.md)确定。
+
+`status` 的 `next_agents` 给出下一批；`edition` 指向 `paper/edition-编号/`。目录内 `draft.md` 是送审原稿，`review.md` 汇总两份评审与核数，`paper.md` 是修订稿，`response.md` 是回应，`main.tex` 是排版源码。单份意见及排版日志见 `commander/`。结题前要用本版 `review_file` 登记 readiness。本版另有 `figure-brief.md`、`method.svg`、`method.png`，登记后这八份文件改动会使实证复核过期，不自动重启已结束课题。
 
 同轮、同材料的成功工作可以复用；失败只重派缺项。不要覆盖交付原件。更新写作卡或其他源材料触发新版本；需要新实验必须由研究负责人走 `next`。若只需改稿，负责人在写作卡记录修改要求，留在 review。对新数据或实质改动不能沿用旧稿的评审结论。没有自动投稿。
 

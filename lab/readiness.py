@@ -68,7 +68,10 @@ def review(s, form):
         path = form["review_file"]
         files[path] = fingerprint(s, path)
         if Path(path).match('paper/edition-*/review.md') and (s.dir / 'commander/state.json').exists():
-            for item in ('draft.md', 'paper.md', 'response.md', 'main.tex'):
+            items = ['draft.md', 'paper.md', 'response.md', 'main.tex']
+            if (s.dir / path).with_name('figure-brief.md').exists():
+                items += ['figure-brief.md', 'method.svg', 'method.png']
+            for item in items:
                 artifact = str(Path(path).with_name(item))
                 files[artifact] = fingerprint(s, artifact)
         required(form, "response")

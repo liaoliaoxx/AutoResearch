@@ -28,7 +28,7 @@
 
 ## Commander 论文团队的权限边界
 
-仅 `submission` 目标在 `review` 且 `readiness.empirical` 成立后，允许 [Commander](commander.md) 另派独立 GPT 角色做证据整理、全文交叉评审、逐项核数和排版。前三者无工具，排版仅限本版目录，不修改科学内容。实验执行员权限不变。独立评审不执行交接或决定；Gemini 负责研究判断、统一写作、回应和最终验收。此流程不改变手动协作规则。
+仅 `submission` 目标在 `review` 且 `readiness.empirical` 成立后，允许 [Commander](commander.md) 另派独立 GPT 角色做证据整理、全文交叉评审、逐项核数、按单绘图和排版。前三者无工具。Gemini 收集 10 张相似框架原图，用户选 1–2 张后 Gemini 整理绘图单。GPT 只在指定绘图或排版目录工作，不改科学内容。实验执行员权限不变。独立评审不执行交接或决定；Gemini 负责研究判断、统一写作、回应和最终验收。此流程不改变手动协作规则。
 
 ## 论文主线与场景的交接
 

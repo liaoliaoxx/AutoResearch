@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from lab import figures
 from lab.core import ROOT
 
 
@@ -269,10 +270,10 @@ class Handoff(unittest.TestCase):
         worker.write_bytes((ROOT / 'tests/paper_worker.py').read_bytes())
         worker.chmod(0o700)
 
-        def invoke(*args, short=False, fail=False):
+        def invoke(*args, short=False, fail=False, action='resume'):
             env = dict(os.environ, AR_HOME=str(self.home), SHORT='1' if short else '',
                        PATH=str(self.home) + os.pathsep + os.environ['PATH'])
-            p = subprocess.run([sys.executable, 'commander.py', 'resume', 's', *args],
+            p = subprocess.run([sys.executable, 'commander.py', action, 's', *args],
                                cwd=ROOT, text=True, capture_output=True, env=env, timeout=30)
             self.assertEqual(p.returncode != 0, fail, p.stderr)
             return p.stderr if fail else json.loads(p.stdout)
@@ -284,9 +285,43 @@ class Handoff(unittest.TestCase):
         review.pop('response')
         self.assertTrue(self.cli('readiness', store('review', review))['empirical'])
         self.assertEqual(invoke('--advice-only')['next_agents'], ['director'])
+        waiting = invoke('--trust-tools')
+        gallery = waiting['figures']['gallery']
+        self.assertTrue(waiting['figures']['waiting'])
+        self.assertEqual(waiting['workflow']['owner'], 'user')
+        page = Path(waiting['figures']['page']).read_text()
+        self.assertEqual(page.count('<article '), 10)
+        self.assertNotIn('<script>oops', page)
+        refs = Path(waiting['figures']['page']).parent
+        root = self.study.resolve()
+        entry = {'dir': str(refs.relative_to(root))}
+        catalog = refs / 'catalog.json'
+        raw = catalog.read_bytes()
+        catalog.write_text(json.dumps(json.loads(raw)[:-1]))
+        with self.assertRaisesRegex(ValueError, '10 张'):
+            figures.collect(root, entry)
+        catalog.write_bytes(raw)
+        original_png = (refs / '01.png').read_bytes()
+        (refs / '01.png').write_bytes((refs / '02.png').read_bytes())
+        with self.assertRaisesRegex(ValueError, '重复'):
+            figures.collect(root, entry)
+        self.assertIn('已交付文件变化', invoke(fail=True))
+        (refs / '01.png').write_bytes(original_png)
+        self.assertEqual(invoke('--trust-tools')['agents_left'], 16)
+        for code, ids in [('old', ['2']), (gallery, ['2', '2']), (gallery, ['11']),
+                          (gallery, ['1', '2', '3'])]:
+            invoke('--gallery', code, *ids, fail=True, action='select-figures')
+        invoke('--gallery', gallery, '7', action='select-figures')
+        selected = invoke('--gallery', gallery, '7', '2', action='select-figures')
+        self.assertEqual(selected['next_agents'], ['figure_brief'])
+        self.assertEqual(selected['agents_left'], 16)
+        self.assertEqual(invoke('--trust-tools', '--steps', '1')['next_agents'], ['figure_artist'])
+        self.assertEqual(invoke('--gallery', gallery, '2', action='select-figures')['next_agents'],
+                         ['figure_brief'])
+        invoke('--gallery', gallery, '7', '2', action='select-figures')
         invoke('--trust-tools', short=True, fail=True)
         self.assertEqual(invoke()['next_agents'], ['cross_review'])
-        self.assertEqual(invoke('--advice-only')['agents_left'], 13)
+        self.assertEqual(invoke('--advice-only')['agents_left'], 10)
         result = invoke('--trust-tools', '--steps', '3')
         self.assertEqual(result['next_agents'], ['finalizer'])
         edition = self.study / result['edition']
@@ -303,7 +338,8 @@ class Handoff(unittest.TestCase):
         self.assertEqual(final['workflow']['result'], 'submission')
         self.assertEqual(final['edition'], result['edition'])
         self.assertTrue(self.cli('status')['readiness']['ready'])
-        (edition / 'response.md').write_text('changed after finish')
+        self.assertIn('BRIEF', (edition / 'figure-brief.md').read_text())
+        (edition / 'method.svg').write_text('changed after finish')
         self.assertFalse(self.cli('status')['readiness']['ready'])
 
     def test_paper_handoff_and_retraction(self):

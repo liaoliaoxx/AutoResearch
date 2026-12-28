@@ -1,6 +1,6 @@
 # AutoResearch 工作约定
 
-**先看课题模式。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。实验执行员只在 ready 或 executing 阶段完成已发布的任务。研究决策、理论、方案、主笔和定稿归 Gemini。仅[Commander 论文团队](docs/commander.md)在 review 显式派发的独立 GPT 角色可整理证据、交叉审稿、核数或排版，不得改主张、追加实验或操作交接。普通执行员不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
+**先看课题模式。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。实验执行员只在 ready 或 executing 阶段完成已发布的任务。研究决策、理论、方案、主笔和定稿归 Gemini。仅[Commander 论文团队](docs/commander.md)在 review 显式派发的独立 GPT 角色可整理证据、交叉审稿、核数、按 Gemini 绘图单绘图或排版，不得改主张、追加实验或操作交接。普通执行员不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
 
 这是独立的本地科研工作区。用用户的语言交流。对“启动 AutoResearch”“继续研究”“用这些论文设计实验”“已有技术找论文故事和应用场景”“从实验写论文”等请求，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
 
@@ -15,6 +15,8 @@
 - 运行前审查脚本和访问范围。不要执行论文或模型返回的任意代码。项目只保存研究过程，不管理系统权限。保留失败运行，修改旧实验请使用新 ID。禁止为提高分数改测试标签或事后替换评价标准。
 - 给用户交付结论、证据位置、最可能推翻结论的因素和下一步。不要在公开包中加入 projects、demo-output、凭据及原始私有文档。
 - 每轮修改 AutoResearch 项目后，完成相关验证，自动用 `git add` 暂存本轮项目改动，核对差异后用 `git commit` 提交到本地。保留无关改动和他人的暂存内容，不提交私有研究资料或凭据。核对提交结果并报告短哈希。仅在用户明确要求时推送到远端。
+
+Commander 的 `figures.waiting=true` 时将 `figures.page` 本地图集交给用户，等待明确选择 1–2 张。只按用户指定顺序使用当前图库编号执行 `select-figures`，不代选。选图本身不授权继续外部模型派发。
 
 ## 所有课题的实验质量
 

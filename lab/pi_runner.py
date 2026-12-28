@@ -10,11 +10,12 @@ GPT = 'openai/gpt-6.3-astra'
 GEMINI = 'google-ai-ultra/gemini-4-neon'
 
 
-def invoke(model, prompt, tools, timeout):
+def invoke(model, prompt, tools, timeout, images=()):
     cmd = ['pi', '-p', '--no-session', '--no-extensions', '--no-mcp',
            '--no-context-files', '--no-skills', '--no-prompt-templates', '--no-approve',
            '--model', model, '--thinking', 'high']
     cmd += ['--tools', 'read,write,edit,bash'] if tools else ['--no-tools']
+    cmd.extend('@' + str(path) for path in images)
     env = {**os.environ, 'AR_HOME': str(HOME)}
     # Pass research material through stdin, not the process list.
     proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE,
