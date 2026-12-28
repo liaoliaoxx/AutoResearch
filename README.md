@@ -28,6 +28,19 @@ python3 ar.py trial readiness
 
 自主模式由 Codex 负责，协作模式把上面的请求交给 Gemini，在规划或复评时完成。负责人按需维护课题 story.md，候选不自动列入 benchmark.cases。进度页为负责人提示入口。命令行不自动生成研究判断，不额外调用模型或启动实验。
 
+## Commander · 通过 Pi 自动交接（可选）
+
+支持 macOS / Linux。在仓库根目录新建独立课题，默认只初始化，不启动模型。需要 Pi 已登录两个模型。详情见 [Commander 授权、调度与恢复](docs/commander.md)。
+
+```sh
+python3 commander.py start trial01 --topic '低预算 Agent 研究' --target NeurIPS --goal pilot --advisors
+python3 commander.py status trial01
+# 以下会发送简报给模型并消耗额度，但不开放本地工具
+python3 commander.py resume trial01 --advice-only
+```
+
+`--trust-tools` 才允许自动规划、执行与复评；它授予子进程**非沙箱的本机命令和读写权限**，请先读授权说明。与下方手动模式二选一，不要并发操作同一课题。
+
 ## Gemini CLI 与 Codex 协作
 
 在两个客户端中打开同一个仓库根目录。对 Gemini CLI 说「按 GEMINI.md 为课题 trial 开启协作，规划并发布第一轮任务」，附研究方向与资源要求。已有课题说明从第几轮开始。启动后只需轮流通知当前负责方。
@@ -37,7 +50,7 @@ python3 ar.py trial readiness
 | 规划或收到执行结果 | Gemini CLI | 按 GEMINI.md 继续 trial，完成本轮判断，需要实验就直接发布任务。 |
 | 任务已发布或执行中断 | Codex | 严格执行 AutoResearch 课题 trial 当前任务，完成后统一交付。 |
 
-Gemini 负责研究判断、设计、整合与写作。Codex 负责实现、运行及如实记录。双方通过课题内的 `STATUS.md` 和 `rounds/` 交接。项目不自动调用另一方，无需配置模型 API。详见[协作流程](docs/collaboration.md)。以下科研分工以默认自主模式为例。
+Gemini 负责研究判断、设计、整合与写作。Codex 负责实现、运行及如实记录。双方通过课题内的 `STATUS.md` 和 `rounds/` 交接。手动模式不自动调用另一方，无需配置模型 API。详见[协作流程](docs/collaboration.md)。以下科研分工以默认自主模式为例。
 
 ## 在 Codex 中启动
 

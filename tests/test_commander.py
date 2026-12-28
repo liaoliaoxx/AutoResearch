@@ -1,0 +1,145 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from lab.commander import exclusive
+from lab.core import ROOT
+
+
+# Replace only Pi. All transitions and SQLite snapshots go through the real CLI.
+WORKER = '''#!/usr/bin/env python3
+import json, os, subprocess, sys, time
+from pathlib import Path
+
+args = sys.argv
+assert args[args.index('--thinking') + 1] == 'high'
+assert '--no-session' in args and '--no-mcp' in args
+model = args[args.index('--model') + 1]
+text = sys.stdin.read()
+assert '教学' not in args
+base = Path(os.environ['AR_HOME']) / 'relay'
+mode = os.environ.get('FAKE_MODE')
+if mode == 'timeout':
+    time.sleep(10)
+if mode == 'fail' and '查重' in text:
+    sys.exit(3)
+if mode == 'pause':
+    (base / 'commander/pause').touch()
+if '--no-tools' in args:
+    assert model == ('openai/gpt-6.3-astra' if 'GPT统筹' in text else 'google-ai-ultra/gemini-4-neon')
+    print('顾问建议')
+    sys.exit()
+assert '--tools' in args
+if mode == 'noop':
+    print('声称完成，但没有交接')
+    sys.exit()
+
+def ar(*args):
+    return json.loads(subprocess.check_output([sys.executable, 'ar.py', 'relay', *args]))
+
+flow = ar('status')['workflow']
+phase = flow['phase']
+folder = base / flow['folder']
+n = str(flow['round'])
+assert model == ('openai/gpt-6.3-astra' if phase in ('ready','executing') else 'google-ai-ultra/gemini-4-neon')
+if phase == 'planning':
+    (folder / 'planner/task.md').write_text('教学：核对本地输入。')
+    ar('collab', 'publish', n, '--pilot-reason', '教学测试')
+elif phase in ('ready', 'executing'):
+    if phase == 'ready':
+        ar('collab', 'take', n)
+        if mode == 'crash': sys.exit(2)
+    for item in ('execution_report', 'reproduce'):
+        (folder / f'executor/{item}.md').write_text('已完成教学核对，无正式实验。')
+    ar('collab', 'deliver', n)
+else:
+    (folder / 'review/research_decision.md').write_text('仅为教学交接。')
+    ar('decide', '收窄', '教学测试', '结束或补证')
+    if mode == 'next' and n == '1':
+        ar('collab', 'next', n)
+    else:
+        ar('collab', 'finish', n, '--result', 'stopped')
+print('完成')
+'''
+
+
+class CommanderTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.folder = root / 'relay/commander'
+        self.env = dict(os.environ, AR_HOME=str(root), PATH=str(root) + os.pathsep + os.environ['PATH'])
+        pi = root / 'pi'
+        pi.write_text(WORKER)
+        pi.chmod(0o700)
+
+    def cli(self, action, *args, fail=False, mode=''):
+        cmd = [sys.executable, 'commander.py', action, 'relay', *args]
+        if action == 'start':
+            cmd += ['--topic', '教学']
+        p = subprocess.run(cmd, env=dict(self.env, FAKE_MODE=mode), cwd=ROOT,
+                           text=True, capture_output=True, timeout=30)
+        if fail:
+            self.assertNotEqual(p.returncode, 0)
+            return p.stderr
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def resume(self, *args, **kwargs):
+        return self.cli('resume', '--trust-tools', *args, **kwargs)
+
+    def test_advice_only_never_launches_writers(self):
+        state = self.cli('start', '--advisors', '--advice-only')
+        self.assertEqual(state['next_agents'], ['planner'])
+        self.assertEqual(state['agents_left'], 9)
+        state = self.cli('resume', '--advice-only')
+        self.assertEqual(state['agents_left'], 9)
+        self.assertEqual(state['workflow']['phase'], 'planning')
+
+    def test_loop(self):
+        state = self.cli('start')
+        self.assertEqual(state['agents_left'], 12)
+        self.assertIsNone(self.cli('resume')['last'])
+        self.assertEqual(self.resume(mode='next')['workflow']['round'], 2)
+        self.assertEqual(self.resume()['workflow']['result'], 'stopped')
+        self.assertEqual(self.resume()['agents_left'], 2)
+        self.assertEqual(len(self.cli('report')['history']), 10)
+
+    def test_parallel_retry_and_limit(self):
+        self.cli('start', '--advisors', '--max-agents', '4')
+        self.resume(mode='fail', fail=True)
+        self.assertEqual(self.cli('status')['next_agents'], ['scout'])
+        self.assertTrue(self.resume()['insufficient'])
+        self.assertEqual(self.resume('--max-agents', '5')['workflow']['phase'], 'ready')
+
+    def test_timeout_and_partial_execution(self):
+        self.cli('start')
+        self.resume('--timeout', '1', mode='timeout', fail=True)
+        self.assertEqual(self.cli('status')['last']['status'], 'failed')
+        self.resume(mode='crash', fail=True)
+        self.assertEqual(self.cli('status')['workflow']['phase'], 'executing')
+        self.assertEqual(self.resume()['workflow']['phase'], 'finished')
+
+    def test_pause_lock_and_false_success(self):
+        self.cli('start')
+        with exclusive(self.folder):
+            self.assertIn('正在运行', self.resume(fail=True))
+            self.assertTrue(self.cli('pause')['paused'])
+        self.assertTrue(self.resume(mode='pause')['paused'])
+        self.assertEqual(self.cli('status')['agents_left'], 11)
+        self.assertIn('未完成预期交接', self.resume(mode='noop', fail=True))
+
+    def test_crash_recovery(self):
+        self.cli('start')
+        file = self.folder / 'state.json'
+        state = json.loads(file.read_text())
+        state['history'].append(dict(status='running', seq=2, role='commander'))
+        file.write_text(json.dumps(state))
+        self.assertIn('--recover', self.resume(fail=True))
+        self.resume('--recover', '--steps', '1')
+        self.assertEqual(self.cli('report')['history'][0]['status'], 'interrupted')

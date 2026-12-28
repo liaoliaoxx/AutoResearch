@@ -1,5 +1,7 @@
 # 本地协作与人工通知
 
+以下是默认手动模式。可选的 [Commander](commander.md) 通过 Pi 在同一账本上代为通知，每次 `next` 后由新的规划进程接手，不能同时人工推进。
+
 两个客户端打开同一个仓库、同一分支和同一个课题目录。使用自定义 AR_HOME 时两边须一致。所有交接保存在本机，项目不启动客户端、监听消息或调用另一方 API。用户只在交付后通知对方。两个客户端各自读取文件时仍遵循其自身的数据处理设置。
 
 [Gemini 负责人说明](../GEMINI.md) · [Codex 严格执行说明](../.agents/skills/autoresearch/references/executor.md)
