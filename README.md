@@ -1,5 +1,9 @@
 # AutoResearch · 个人科研工作台
 
+**[📖 完整用户实用指南：从第一次打开 Pi 到论文交付](docs/user-guide.md)**
+
+[第一次研究](docs/user-guide.md#第一次研究) · [日常续研](docs/user-guide.md#日常操作) · [专项审稿](docs/user-guide.md#专项咨询) · [论文与选图](docs/user-guide.md#从实验到论文) · [故障排查](docs/user-guide.md#故障排查) · [终端速查](docs/user-guide.md#终端速查)
+
 在 Pi 中用自然语言管理科研团队，也可使用单助手或手动协作。得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
 
 ## 快速开始：发给 Pi 的 Commander 提示词
