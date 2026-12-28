@@ -2,6 +2,52 @@
 
 用自然语言向 Codex 描述研究兴趣，得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
 
+## 快速开始：发给 Pi 的 Commander 提示词
+
+在 Pi 中打开 **AutoResearch 仓库根目录**，新建会话，把下面的提示词发给主助手即可。`commander.py` 是命令行调度器，不是另一个聊天窗口。主助手负责调用它，不需要你在 GPT 和 Gemini 之间转发消息。
+
+首次使用：在 macOS / Linux 上准备 Python 3.10+ 和 Pi，运行 `pi --list-models`，确认能登录 `openai/gpt-6.3-astra` 和 `google-ai-ultra/gemini-4-neon`。Commander 使用两者的 `high` 推理强度。开始前阅读[权限与预算](docs/commander.md)：`--trust-tools` 允许向两个供应商发送研究材料，并开放**非沙箱的本机文件读写和命令执行**。请在隔离环境使用。仅想预览时用下方的预览提示词。
+
+### 1. 从零启动，目标是完成投稿前准备
+
+把 `agent01` 换成新的课题 ID，修改研究方向和目标会议。已有论文或技术原型时，在“研究方向”后追加允许使用的来源和限制。以下示例**授权实际运行**：
+
+```text
+请在 AutoResearch 仓库根目录用 Commander 实际启动新课题 agent01，不要只给方案。
+先读 AGENTS.md 和 docs/commander.md。若 ID 已存在，停下并报告状态，不覆盖、不重启。
+
+研究方向：低预算 LLM Agent 的工具调用可靠性。优先免训练、可在本地 CPU 验证的方案。
+目标：NeurIPS 英文论文，--goal submission，开启 --advisors。把研究方向和材料限制写入 --topic。
+仅使用公开文献、公开可用资源和本课题材料，不读取其他课题，不购买算力、不调用额外付费 API、不自动投稿。
+先核实最新直接竞争工作，比较三条科研路径，优先做能推翻假设的低成本实验。保留负结果，证据不足就收窄或停止。
+实证达标后按项目协议写作、选图、交叉审稿、修订和排版。收集 10 张框架图后把选图页交给我，不代选。
+
+我授权本次通过 Pi 向已配置的 GPT 和 Gemini 发送本课题材料，并使用本机读写与命令工具。
+累计最多启动 30 个 Agent，本次只派发 5 批，每个进程限时 1800 秒。不要自动续批、增资或重试不明实验。
+结束后用中文汇报：已验证的结论与反例、证据路径、剩余额度、当前阶段、下一步和需要我决定的事项。
+```
+
+**只预览，不启动模型**时，改用这一段（不要和上面的授权一起发）：
+
+```text
+用 Commander 新建 agent01，研究低预算 LLM Agent 工具调用可靠性，目标 NeurIPS 英文论文。
+使用 --goal submission --advisors --max-agents 30。只初始化并展示简报和 status，
+不要加 --trust-tools 或 --advice-only，不派发子进程、不跑实验。后续我会用原 ID 续研。
+```
+
+### 2. 后续直接发这些话
+
+| 场景 | 发给 Pi 主助手的提示词 |
+|---|---|
+| 只查进度 | 用 Commander 查看 agent01 的 status 和 report。只读，不派发。告诉我当前证据、最大缺口、剩余额度和下一批角色。 |
+| 新会话续研 | 继续 Commander 课题 agent01，不要重新 start。先查 status、上次交接和未结算任务。若待选图、异常退出、额度不足或已结题，先停下说明。否则沿用原材料限制，授权本次通过 Pi 向 GPT 和 Gemini 发送本题材料并使用 --trust-tools，resume 最多 5 批、每进程 1800 秒，不增资。结束后报告证据和下一步。 |
+| 暂停 | 对 agent01 执行 Commander pause，当前批结束后不再派发，告诉我如何恢复。 |
+| 选图 | 查看 agent01 当前的 figures.page。我选 7 号为主参考、2 号为辅助。请用当前图库编号执行 select-figures，只登记选择，暂不派发。 |
+| 选图后继续 | 核对 agent01 已选图号和顺序。若确认为 7、2，授权本次将选中图片与本题材料交给 Pi 的 Gemini 和 GPT，并使用 --trust-tools。继续最多 7 批、每进程 1800 秒，不增资。请交付绘图单、SVG、稿件、审稿意见和回应的实际路径，说明是否成功编译 PDF。 |
+| 调用中断 | 只检查 agent01 的 Commander report、进程和实验记录，区分已完成、失败、状态不明的任务。先报告，不自动 --recover，不重复跑实验。 |
+
+`submission` 是长期目标，不保证完成或录用；`pilot` 是以初证为终点，不是“完整项目的第一批”。`--steps` 限制本次派发批数，`--max-agents` 是跨会话累计启动名额，不是费用或请求次数上限。论文团队至少另需 13 个名额。Commander 在前台运行，达到批次上限或等你选图时会停下；用原 ID 续研。终端用法见下方 Commander 示例和[详细手册](docs/commander.md)。
+
 ## 从低成本探索到论文级验证
 
 每个课题自动显示方向复评和实证复评。研究助手在立项时调查同领域代表性实验及可复用资源，分别估算首试与完整研究成本。先用小试排除无效假设，再隔离机制，最后按预登记的真实任务、模型、强对照和规模验证。早停会保留证据缺口。投稿准备还需逐条主张复核和模拟审稿。详见[同行实验标准](docs/quality.md)。
@@ -39,13 +85,22 @@ python3 ar.py trial readiness
 支持 macOS / Linux。在仓库根目录新建独立课题，默认只初始化，不启动模型。需要 Pi 已登录两个模型。详情见 [Commander 授权、调度与恢复](docs/commander.md)。
 
 ```sh
-python3 commander.py start trial01 --topic '低预算 Agent 研究' --target NeurIPS --goal pilot --advisors
-python3 commander.py status trial01
-# 以下会发送简报给模型并消耗额度，但不开放本地工具
-python3 commander.py resume trial01 --advice-only
+# 与上方自然语言方式二选一。已有课题跳过 start，使用原 ID。
+python3 commander.py start agent01 --topic '低预算 LLM Agent 工具调用可靠性；英文稿，限本课题、公开资料和本地 CPU，不购买算力或调用额外付费 API' --target NeurIPS --goal submission --advisors --max-agents 30
+python3 commander.py status agent01
 ```
 
-`--trust-tools` 才允许自动规划、执行与复评；它授予子进程**非沙箱的本机命令和读写权限**，请先读授权说明。与下方手动模式二选一，不要并发操作同一课题。
+仅调用无工具顾问（仍会发送材料、消耗额度）：
+
+```sh
+python3 commander.py resume agent01 --advice-only
+```
+
+实际推进最多 5 批：`--trust-tools` 允许自动规划、执行与复评，并授予子进程**非沙箱的本机命令和读写权限**。请先读授权说明。与下方手动模式二选一，不要并发操作同一课题。
+
+```sh
+python3 commander.py resume agent01 --trust-tools --steps 5 --timeout 1800
+```
 
 以 `--goal submission` 运行 Commander 时，论文级实证通过后自动进入[论文团队流程](docs/commander.md)：Gemini 统一主笔，Gemini 技术评审和 GPT 交叉评审分别按[九维提示词](docs/referee.md)读完整初稿，GPT 独立核数，Gemini 修订回应，GPT 排版，再由 Gemini 决定能否结题。需额外预留 9 批、13 个启动名额；不依赖 `--advisors`。只有 `--trust-tools` 可进入此流程。
 
