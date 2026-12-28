@@ -13,6 +13,7 @@
 | 当前状态 | 谁操作 | 动作 | 完成后 |
 |---|---|---|---|
 | autonomous 或 finished | 用户指定开启 | `python3 ar.py trial collab start 1`，已有五轮则用 6 | planning |
+| finished（paper / empirical，有初稿） | 用户授权 Commander | `python3 commander.py adopt trial --target '会议及年份'`，校验旧交付，新轮只建立复评目录 | review，沿用旧实验，不自动派发 |
 | planning | Gemini | 完成 planner/，执行 `python3 ar.py trial collab publish N --stage 阶段` | ready |
 | ready | Codex | `python3 ar.py trial collab take N` | executing |
 | executing | Codex | 完成 executor/，执行 `python3 ar.py trial collab deliver N` | review |

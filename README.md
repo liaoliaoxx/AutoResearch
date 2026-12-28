@@ -39,6 +39,7 @@
 
 | 场景 | 发给 Pi 主助手的提示词 |
 |---|---|
+| 接管旧稿 | 对已按 paper / empirical 结题且有初稿的历史协作课题，先备份，再按[接管说明](docs/commander.md)运行 `python3 commander.py adopt agent01 --target '会议及年份'`。不重建账本、不启动代理；确认外发授权后另行 resume。 |
 | 只查进度 | 用 Commander 查看 agent01 的 status 和 report。只读，不派发。告诉我当前证据、最大缺口、剩余额度和下一批角色。 |
 | 新会话续研 | 继续 Commander 课题 agent01，不要重新 start。先查 status、上次交接和未结算任务。若待选图、异常退出、额度不足或已结题，先停下说明。否则沿用原材料限制，授权本次通过 Pi 向 GPT 和 Gemini 发送本题材料并使用 --trust-tools，resume 最多 5 批、每进程 1800 秒，不增资。结束后报告证据和下一步。 |
 | 暂停 | 对 agent01 执行 Commander pause，当前批结束后不再派发，告诉我如何恢复。 |

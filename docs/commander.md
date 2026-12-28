@@ -1,6 +1,20 @@
 # Commander：有限轮次的前台调度
 
-Python 3.10+，macOS / Linux，使用本机 PATH 中可信的 `pi`。先用 `pi --list-models` 确认两个模型，分别登录。高推理使用 `--thinking high`，不自动降级或换供应商。原 `ar.py` 仍可独立使用，不依赖 Pi。只管理由 `commander.py start` 新建的课题，不接管旧账本。所有命令使用同一个 `AR_HOME`（默认 `projects/`）。
+Python 3.10+，macOS / Linux，使用本机 PATH 中可信的 `pi`。先用 `pi --list-models` 确认两个模型，分别登录。高推理使用 `--thinking high`，不自动降级或换供应商。原 `ar.py` 仍可独立使用，不依赖 Pi。使用 `commander.py start` 新建课题，或显式 `adopt` 接管满足条件的历史论文。所有命令使用同一个 `AR_HOME`（默认 `projects/`）。
+
+## 接管已有初稿（仅论文复评）
+
+```sh
+python3 ar.py trial01 status
+python3 commander.py adopt trial01 --target '目标会议及年份' --goal submission --max-agents 13
+python3 commander.py status trial01
+# 核实材料、进程、预算和外发授权后，前两批共 4 个启动名额：
+python3 commander.py resume trial01 --trust-tools --steps 2 --timeout 1800
+```
+
+`adopt` 只接受无 Commander 目录的协作课题，要求已按 `paper` 阶段 `empirical` 结题、当前实证及对标仍有效、无未结算任务、末轮三份交接摘要匹配、有 `paper/main.tex`。先备份整个课题，不得同时手工推进。不会初始化、消耗实验额度或启动模型。它在原账本追加一条 `adopt`，新建下一轮的 `review/`，以 `evidence_folder` 引用旧交付，不生成新的实验或覆盖旧轮。`adopted_from` 保留原结题状态，`commander/original/` 备份原稿、已有 PDF、文献表、写作卡和清单等，不是全库备份。现有团队版本目录会阻止接管。
+
+总编按原稿逐节列修改优先级和验收条件。写法、证据和主笔角色另收原 TeX；仍按 180000 字节限制整批检查，不截断。原稿、PDF、文献表的摘要不符或本轮实证失效时停止派发。沿用下文的版本目录、选图、失败恢复和定稿要求。复评决定写入新轮，结题时重验旧轮交付；需要新实验时另行授权转入常规交接，接管不授权自动启动下一实验轮。
 
 ## 从预览到执行
 

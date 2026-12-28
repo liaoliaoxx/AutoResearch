@@ -5,10 +5,11 @@ import json
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
+from shutil import rmtree
 
-from . import figures, paper_team, pi_runner
-from .core import HOME, ROOT, Study, check, encode, now, slug, write
+from . import collab, figures, paper_team, pi_runner
+from .core import HOME, ROOT, Study, check, digest, encode, now, slug, write
 
 # Frozen assignments are never amended by the coordinator or advisors.
 ADVICE = {
@@ -70,6 +71,47 @@ def create(args):
                       limit=args.max_agents, history=[], paper_team=args.goal == 'submission'))
 
 
+def adopt(args):
+    """Attach to a completed empirical project without starting a worker."""
+    base = HOME / slug(args.id)
+    folder = base / 'commander'
+    check(args.target.strip(), '目标会议不能为空')
+    check(not (base / 'study.sqlite').is_symlink(), '账本不能是链接')
+    study = Study(args.id)
+    with closing(study.db), ExitStack() as rollback:
+        study.db.execute('BEGIN IMMEDIATE')
+        check(not folder.exists() and not folder.is_symlink(), '已有 Commander 目录，不覆盖；请检查 status')
+        original = collab.adopt_review(study)
+        flow = collab.status(study)
+        paper_team.read(base, 'paper/main.tex')
+        check(not any(p.name.startswith(('references-', 'drawing-', 'edition-'))
+                      for p in (base / 'paper').iterdir()), '已有论文团队版本目录，请先核实')
+        review = base / flow['folder']
+        review.mkdir(mode=0o700)
+        rollback.callback(rmtree, review)
+        (review / 'review').mkdir()
+        for key in collab.GUIDES['review']:
+            write(review / 'review' / (key + '.md'), collab.template('review', key))
+        folder.mkdir(mode=0o700)
+        rollback.callback(rmtree, folder)
+        with exclusive(folder):
+            archive = folder / 'original'
+            archive.mkdir()
+            hashes = {}
+            for name in ('paper/main.tex', 'paper/main.pdf', 'paper/references.bib',
+                         'paper/writing.md', 'paper/sources.md', 'claims.md', 'report.md'):
+                if (base / name).exists() or (base / name).is_symlink():
+                    data = figures.read_bytes(base, name, 64_000_000)
+                    (archive / (base / name).name).write_bytes(data)
+                    hashes[name] = digest(data)
+            save(folder, dict(target=args.target, goal=args.goal, advisors=False,
+                              limit=args.max_agents, history=[], paper_team=True,
+                              adopted=dict(source=original, seq=flow['seq'], originals=hashes)))
+            study.db.commit()
+            rollback.pop_all()
+            study.snapshot()
+
+
 def batches(flow, advisors):
     phase = flow['phase']
     if phase == 'finished':
@@ -85,6 +127,14 @@ def batches(flow, advisors):
 
 def pending(folder, status, state):
     flow = status['workflow']
+    adopted = state.get('adopted')
+    if adopted and flow.get('phase') != 'finished':
+        check(flow.get('seq') == adopted['seq'] and paper_team.active(status, state),
+              '接管时的复评阶段或实证已变化，停止论文派发')
+        for path, expected in adopted['originals'].items():
+            if path in ('paper/main.tex', 'paper/main.pdf', 'paper/references.bib'):
+                check(digest(figures.read_bytes(folder.parent, path, 64_000_000)) == expected,
+                      f'接管原稿已变化，请核实：{path}')
     if paper_team.active(status, state):
         return paper_team.plan(folder.parent, state, flow['seq'])
     done = {e['role'] for e in state['history'] if e['seq'] == flow['seq']
@@ -245,6 +295,8 @@ def summary(name, folder, detailed):
                   paused=(folder / 'pause').exists(), remaining=status['remaining'],
                   agents_left=left, next_agents=roles, insufficient=left < len(roles),
                   logs=str(folder), last=state['history'][-1] if state['history'] else None)
+    if 'adopted' in state:
+        result['adopted_from'] = state['adopted']['source']
     if figures.SCOUT in done:
         result['figures'] = figures.info(folder.parent, state, done)
         if result['figures']['waiting']:

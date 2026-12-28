@@ -259,13 +259,7 @@ class Handoff(unittest.TestCase):
                 answer.update(state="yes", runs=["spikes"], reason="测试")
         return review, store
 
-    def test_paper_team(self):
-        review, store = self.prepare_paper()
-        folder = self.study / 'commander'
-        folder.mkdir()
-        state = dict(goal='submission', target='test', advisors=False, limit=20,
-                     history=[], paper_team=True)
-        (folder / 'state.json').write_text(json.dumps(state))
+    def commander_cli(self):
         worker = self.home / 'pi'
         worker.write_bytes((ROOT / 'tests/paper_worker.py').read_bytes())
         worker.chmod(0o700)
@@ -278,6 +272,71 @@ class Handoff(unittest.TestCase):
             self.assertEqual(p.returncode != 0, fail, p.stderr)
             return p.stderr if fail else json.loads(p.stdout)
 
+        return invoke
+
+    def test_adopt_empirical_manuscript(self):
+        invoke = self.commander_cli()
+
+        def adopt(fail=False):
+            return invoke('--target', 'test', '--max-agents', '4', action='adopt', fail=fail)
+
+        self.assertIn('empirical', adopt(fail=True))
+        review, store = self.prepare_paper()
+        review.pop('review_file')
+        review.pop('response')
+        self.cli('readiness', store('review', review))
+        self.cli('decide', '继续', '完成', '待修稿')
+        self.assertIn('empirical', adopt(fail=True))
+        before = self.step('finish', '--result', 'empirical')
+        self.assertIn('main.tex', adopt(fail=True))
+        manuscript = self.study / 'paper/main.tex'
+        manuscript.write_text('LEGACY_MANUSCRIPT')
+        source = self.folder / 'review/research_decision.md'
+        original = source.read_bytes()
+        source.write_text('changed')
+        self.assertIn('已变化', adopt(fail=True))
+        source.write_bytes(original)
+        dest = self.folder.parent / 'round_007'
+        folder = self.study / 'commander'
+        (self.study / 'paper/main.pdf').symlink_to(manuscript)
+        self.assertIn('链接', adopt(fail=True))
+        self.assertFalse(dest.exists() or folder.exists())
+        (self.study / 'paper/main.pdf').unlink()
+        status = self.cli('status')
+        self.assertEqual(status['workflow'], before)
+        result = adopt()
+        self.assertEqual(result['adopted_from'], before)
+        self.assertEqual(result['workflow']['round'], 7)
+        self.assertEqual(result['workflow']['phase'], 'review')
+        self.assertEqual(result['next_agents'], ['director'])
+        self.assertIsNone(result['last'])
+        self.assertFalse((dest / 'executor').exists())
+        self.assertEqual((folder / 'original/main.tex').read_bytes(), manuscript.read_bytes())
+        self.assertIn('已有 Commander', adopt(fail=True))
+        self.assertIsNone(invoke('--advice-only')['last'])
+        waiting = invoke('--trust-tools', '--steps', '2')
+        self.assertTrue(waiting['figures']['waiting'])
+        self.assertEqual(waiting['agents_left'], 0)
+        self.assertEqual(self.cli('status')['jobs'], status['jobs'])
+        self.assertEqual(source.read_bytes(), original)
+        manuscript.write_text('new text')
+        self.assertIn('原稿已变化', invoke(fail=True))
+        manuscript.write_text('LEGACY_MANUSCRIPT')
+        (dest / 'review/research_decision.md').write_text('停止')
+        self.cli('decide', '收窄', '停止', '留存')
+        source.write_text('changed')
+        self.assertIn('已变化', self.step('finish', '--result', 'stopped', number=7, fail=True))
+        source.write_bytes(original)
+        self.assertEqual(self.step('finish', '--result', 'stopped', number=7)['phase'], 'finished')
+
+    def test_paper_team(self):
+        review, store = self.prepare_paper()
+        folder = self.study / 'commander'
+        folder.mkdir()
+        state = dict(goal='submission', target='test', advisors=False, limit=20,
+                     history=[], paper_team=True)
+        (folder / 'state.json').write_text(json.dumps(state))
+        invoke = self.commander_cli()
         self.cli('readiness', store('review', review))
         self.cli('decide', '投稿准备', '尝试跳过', '留存')
         self.assertIn('独立全文评审', self.step('finish', '--result', 'submission', fail=True))

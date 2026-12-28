@@ -74,6 +74,7 @@ def status(s):
         cases=last.get("cases", []),
         result=last.get("result"),
         seq=row["seq"],
+        **({"evidence_folder": last["evidence_folder"]} if "evidence_folder" in last else {}),
     )
 
 
@@ -140,6 +141,30 @@ def verify(s, folder, role):
     )
     check(event, f"缺少 {role} 交接记录")
     check(manifest(folder, role) == event[role], f"{role} 交付文件已变化，请恢复原件")
+
+
+def verify_evidence(s, relative):
+    folder = s.dir / relative
+    for role in ("planner", "executor", "review"):
+        verify(s, folder, role)
+
+
+def adopt_review(s):
+    """Append a writing-only review, never synthesize a publish or deliver event."""
+    info = status(s)
+    check(info.get("phase") == "finished" and info.get("result") == "empirical"
+          and info.get("stage") == "paper", "仅接管已按 empirical 结题的 paper 协作课题")
+    check(not s.db.execute("SELECT 1 FROM jobs WHERE state='started'").fetchone(),
+          "仍有未结算任务，请先核实")
+    current = readiness.require(s, "empirical")
+    check(current["benchmark"] == info["benchmark"], "结题对标已变化")
+    verify_evidence(s, info["folder"])
+    number = info["round"] + 1
+    folder = f"rounds/round_{number:03d}"
+    s.log("collab", action="adopt", phase="review", round=number, folder=folder,
+          evidence_folder=info["folder"], source_seq=info["seq"], stage="paper",
+          benchmark=info["benchmark"])
+    return info
 
 
 def collect(s, seq):
@@ -220,7 +245,11 @@ def transition(s, args):
             benchmark=info.get("benchmark"),
             cases=info.get("cases", []),
         )
-    if op in ("take", "deliver", "next", "finish") and info["phase"] != "planning":
+    if info.get("evidence_folder") and op in ("next", "finish"):
+        verify_evidence(s, info["evidence_folder"])
+        if op == "finish":
+            event["evidence_folder"] = info["evidence_folder"]
+    elif op in ("take", "deliver", "next", "finish") and info["phase"] != "planning":
         verify(s, base, "planner")
     if op == "deliver":
         event["jobs"] = collect(s, info["seq"])
@@ -238,7 +267,7 @@ def transition(s, args):
             )
         event["executor"] = manifest(base, "executor")
     if op in ("next", "finish"):
-        if info["phase"] == "review":
+        if info["phase"] == "review" and not info.get("evidence_folder"):
             verify(s, base, "executor")
         event["review"] = manifest(base, "review")
         check(
@@ -298,6 +327,7 @@ def snapshot(s, state):
     if "phase" not in info:
         return
     root = info["folder"]
+    evidence = info.get("evidence_folder", root)
     lines = [
         f"# {s.dir.name} · 第 {info['round']} 轮",
         "",
@@ -327,7 +357,7 @@ def snapshot(s, state):
             lines += ["", "[研究上下文](research_context.md)"]
         lines += [
             "",
-            f"[任务单]({root}/planner/task.md) · [执行报告]({root}/executor/execution_report.md) · [复现]({root}/executor/reproduce.md) · [决定]({root}/review/research_decision.md)",
+            f"[任务单]({evidence}/planner/task.md) · [执行报告]({evidence}/executor/execution_report.md) · [复现]({evidence}/executor/reproduce.md) · [决定]({root}/review/research_decision.md)",
             "",
             "## 最近交接",
             "",

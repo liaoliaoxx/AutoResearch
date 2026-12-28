@@ -20,9 +20,13 @@ def positive(text):
 def main():
     parser = argparse.ArgumentParser(description='AutoResearch Commander · 前台调度')
     commands = parser.add_subparsers(dest='action', required=True)
-    for action in ('start', 'resume', 'pause', 'status', 'report', 'select-figures'):
+    for action in ('start', 'adopt', 'resume', 'pause', 'status', 'report', 'select-figures'):
         p = commands.add_parser(action)
         p.add_argument('id')
+        if action == 'adopt':
+            p.add_argument('--target', required=True)
+            p.add_argument('--goal', choices=['submission'], default='submission')
+            p.add_argument('--max-agents', type=positive, default=13)
         if action == 'select-figures':
             p.add_argument('--gallery', required=True, help='当前选图页的图库编号')
             p.add_argument('numbers', nargs='+', type=positive, help='1–2 个图号，第一张为主')
@@ -47,10 +51,12 @@ def main():
     args = parser.parse_args()
     if args.action == 'start':
         commander.create(args)
+    elif args.action == 'adopt':
+        commander.adopt(args)
     base = HOME / slug(args.id)
     folder = base / 'commander'
     check(not base.is_symlink() and not folder.is_symlink() and folder.is_dir(),
-          '请指定由 Commander 建立的课题')
+          '请指定由 Commander 建立或接管的课题')
     if args.action == 'pause':
         (folder / 'pause').touch()
     elif args.action == 'select-figures':

@@ -24,6 +24,8 @@ state = json.loads((base / 'commander/state.json').read_text())
 entries = [e for e in state['history'] if e['status'] == 'running']
 assert bool(entries)
 images = [Path(a[1:]).name for a in sys.argv if a.startswith('@')]
+if 'adopted' in state and not tools:
+    assert 'LEGACY_MANUSCRIPT' in text
 if 'Gemini 图例调研员' in text:
     assert tools and model.endswith('neon')
     directory = base / next(e['dir'] for e in entries if e['role'] == 'figure_scout')
