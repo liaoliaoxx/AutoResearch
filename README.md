@@ -1,10 +1,23 @@
 # AutoResearch · 个人科研工作台
 
-用自然语言向 Codex 描述研究兴趣，得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
+在 Pi 中用自然语言管理科研团队，也可使用单助手或手动协作。得到可查证的立项方案、可执行的小实验和有反例约束的研究报告。Python 3.10+ 和 SQLite 即可运行本地部分，使用标准库，无需安装第三方包。默认关闭外部模型请求。
 
 ## 快速开始：发给 Pi 的 Commander 提示词
 
-在 Pi 中打开 **AutoResearch 仓库根目录**，新建会话，把下面的提示词发给主助手即可。`commander.py` 是命令行调度器，不是另一个聊天窗口。主助手负责调用它，不需要你在 GPT 和 Gemini 之间转发消息。
+在 Pi 中打开并信任 **AutoResearch 仓库根目录**。用新会话或 `/reload` 加载[项目 Skill](.agents/skills/autoresearch-commander/SKILL.md)，直接发自然语言即可。若没有自动匹配，手动输入 `/skill:autoresearch-commander` 后接需求。从其他工作目录打开时，请指定项目路径并让主助手读取该 Skill。
+
+Pi 主助手负责理解意图、调度与汇报，不是 GPT 实验执行员。`commander.py` 负责预算、互斥、交接校验。**只查进度、只讨论、单独重审都不等于恢复整条科研流程。**
+
+| 你可以直接说 | 主助手会做什么 |
+|---|---|
+| 用 AutoResearch 新建 agent01，研究低成本 Agent 可靠性，目标 NeurIPS，监督模式，累计 30 个启动名额。先给我看简报。 | 只初始化，未授权不派发。 |
+| 继续 agent01，本次允许 Pi 将本题材料发给 GPT、Gemini 并使用本机工具，最多 5 批，不增资。 | 先检查阻塞，再按模式续研。新课题默认每轮或重要交接处停下。 |
+| agent01 到哪了？读已有材料判断最可能的拒稿原因，不派发、不改文件。 | 读取实时简报、证据与现有稿件，不调用新模型。 |
+| 请 GPT 和 Gemini 独立重审 agent01 最新版稿件，不推进主线。先列出拟发送的文件。 | 只预览专项任务；确认后各启动一次，无工具，结果写到 `tasks/`。 |
+| agent01 让三个独立 Gemini 找反例，只看我指定的 claims.md，先预览。 | 单模型三份独立咨询，不改变研究决策。 |
+| 记住 agent01 优先 CPU、汇报用中文，默认改为交互模式。 | 保存偏好，今后每次只派一批。不会保存外发或本机工具授权。 |
+
+三种节奏：`interactive` 每次一批，`supervised` 监督式推进，`autonomous` 可跨轮连续运行，三者都受预算、批数和人工选图限制。详见[调度、专项任务与恢复](docs/commander.md)。
 
 首次使用：在 macOS / Linux 上准备 Python 3.10+ 和 Pi，运行 `pi --list-models`，确认能登录 `openai/gpt-6.3-astra` 和 `google-ai-ultra/gemini-4-neon`。Commander 使用两者的 `high` 推理强度。开始前阅读[权限与预算](docs/commander.md)：`--trust-tools` 允许向两个供应商发送研究材料，并开放**非沙箱的本机文件读写和命令执行**。请在隔离环境使用。仅想预览时用下方的预览提示词。
 
@@ -40,7 +53,7 @@
 | 场景 | 发给 Pi 主助手的提示词 |
 |---|---|
 | 接管旧稿 | 对已按 paper / empirical 结题且有初稿的历史协作课题，先备份，再按[接管说明](docs/commander.md)运行 `python3 commander.py adopt agent01 --target '会议及年份'`。不重建账本、不启动代理；确认外发授权后另行 resume。 |
-| 只查进度 | 用 Commander 查看 agent01 的 status 和 report。只读，不派发。告诉我当前证据、最大缺口、剩余额度和下一批角色。 |
+| 只查进度 | 用 Commander 查看 agent01 的 brief、status 和 report。只读，不派发。告诉我当前证据、最大缺口、剩余额度和下一批角色。 |
 | 新会话续研 | 继续 Commander 课题 agent01，不要重新 start。先查 status、上次交接和未结算任务。若待选图、异常退出、额度不足或已结题，先停下说明。否则沿用原材料限制，授权本次通过 Pi 向 GPT 和 Gemini 发送本题材料并使用 --trust-tools，resume 最多 5 批、每进程 1800 秒，不增资。结束后报告证据和下一步。 |
 | 暂停 | 对 agent01 执行 Commander pause，当前批结束后不再派发，告诉我如何恢复。 |
 | 选图 | 查看 agent01 当前的 figures.page。我选 7 号为主参考、2 号为辅助。请用当前图库编号执行 select-figures，只登记选择，暂不派发。 |

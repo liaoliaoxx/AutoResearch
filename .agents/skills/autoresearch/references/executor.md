@@ -1,6 +1,6 @@
 # 协作课题 · Codex 严格执行
 
-适用于 workflow.mode 为 collaborative。此时用户说“继续”仅触发当前执行任务。先读仓库 [交接协议](../../../../docs/collaboration.md)。
+仅适用于 workflow.mode 为 collaborative 的实验执行员，不适用于 Pi 主控、独立咨询或论文团队的其他角色。此时用户说“继续”仅触发当前执行任务。先读仓库 [交接协议](../../../../docs/collaboration.md)。
 
 1. 从根目录执行 `python3 ar.py ID status`。按 workflow.folder 找到当前轮，读 STATUS.md 与 planner/task.md 及其指定材料。planning、review 或 finished 时只告知用户当前状态和该通知谁。ready 时执行 `python3 ar.py ID collab take N`。executing 时核对已生成的文件和任务 ID，接着做，禁止重复领取或盲重跑。
 2. **仅做下达的工作**。按给定输入、公式、参数、分组、比较方法、指标和预算实现代码、测试实现、执行实验、汇总数据。没有主动技术质疑、研究审查、公式评议、设计复评或反例探索环节。不要提出候选方向或自行追加对照。任务指定的数值检验照做。旧 handoff、scope.next、自动报告中的建议均不能替代任务单。story.md 由 Gemini 维护，执行时不从中选择主线、增补场景或改动已发布的条件。

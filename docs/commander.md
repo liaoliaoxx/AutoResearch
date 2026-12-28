@@ -2,6 +2,45 @@
 
 Python 3.10+，macOS / Linux，使用本机 PATH 中可信的 `pi`。先用 `pi --list-models` 确认两个模型，分别登录。高推理使用 `--thinking high`，不自动降级或换供应商。原 `ar.py` 仍可独立使用，不依赖 Pi。使用 `commander.py start` 新建课题，或显式 `adopt` 接管满足条件的历史论文。所有命令使用同一个 `AR_HOME`（默认 `projects/`）。
 
+## Pi 主助手与科研简报
+
+从受信任的仓库根目录启动 Pi，已有会话 `/reload`。自然语言分流由 [Commander Skill](../.agents/skills/autoresearch-commander/SKILL.md) 执行，可直接用 `/skill:autoresearch-commander 看看 trial01 的进展，不派发`。Pi 主助手跨阶段管理；被派发的 GPT 实验执行员只运行冻结任务。进程标记 `AR_COMMANDER_CHILD=1` 用于防止误操作，子进程只能调用 Commander 的查询入口；这不是操作系统沙箱。不会改 Pi 全局设置或当前聊天模型。
+
+```sh
+python3 commander.py brief trial01                 # 实时中文 Markdown，不写文件、不联网
+python3 commander.py brief trial01 --save          # 仅受管课题，另存三份索引
+python3 commander.py preferences trial01 --mode supervised --note '优先 CPU；用中文汇报'
+```
+
+`brief` 也可只读查看原有课题，不接管、不重新生成实验报告。已登记决定、证据边界和 gaps 来自本课题；未登记时不猜测。`--save` 及有实际派发且正常返回的 `--trust-tools` 主线运行会在 `commander/` 刷新 `context.md`、`milestones.md`、`pending_questions.md`。这是时点索引，不是独立事实源；重新进入会话仍要查实时状态。`preferences --note` 整体替换 `user_preferences.md`，空串清空，最多 6000 字节。偏好仅附给后续 planner、lead、director，不覆盖冻结条件，不向专项任务隐式发送，不授予调用权限。
+
+`start`、`adopt` 的 `--mode` 设长期节奏，`preferences --mode` 可调整，`resume --mode` 只覆盖本次（`applied_mode`）。这与研究分工 `workflow.mode` 不同，三种节奏都保留原角色和审批：
+
+- `interactive`：每次最多一批，一批可含多个并行角色。
+- `supervised`：新题和新接管默认；批数内连续派发，在进入下一轮、复评转入论文团队、实验交付 partial 或 blocked 时提前返回，由主助手汇报和重新核实授权。
+- `autonomous`：可连续跨轮，未设置模式的历史 Commander 保留这一原有行为。并非后台服务。全部模式保留 `--steps`、启动额度、异常、未结算任务、用户暂停、人工选图与结题停止条件；不扩大授权。
+
+## 独立专项任务
+
+适用于已受管课题，包括暂停、已结束的课题。咨询不恢复主线，不改变阶段、冻结交付、论文、实验账本或暂停标记。只调用无工具 Pi 子进程，不能联网查新、执行实验或直接改稿。只在问题与文件范围明确且获授权时派发。默认仅预览：
+
+```sh
+python3 commander.py task trial01 --role technical-reviewer --model both \
+  --instruction '分别指出最强替代解释及最低成本检验' --input brief.md
+```
+
+核对 `models`、`inputs`、`agents_left`，明确同意本次外发后，原命令追加 `--send 预览返回的request值`。校验值只绑定课题、模型、输入和提示，不等于用户授权或一次性令牌；重复发送会重新计数。材料变化先重新预览。`--instruction -` 从标准输入读，避免命令行包含敏感正文。无 `--input` 时不附带课题文件。只允许显式指定本课题内非隐藏、无链接的文稿、文本数据和最多三张 PNG；材料只读，提示上限 180000 字节，不截断。不要提供凭据、私密资料或未授权附件。
+
+| `--role` | 专项任务 |
+|---|---|
+| technical-reviewer / direction-reviewer | 技术反证、研究方向判断建议 |
+| novelty-check / failure-analyst | 已有材料查重分析、负结果归因 |
+| evidence-auditor | 核对数字和证据缺口，默认 GPT |
+| paper-reviewer | 指定稿件的九维审查；请显式提供正文，必要时附 PNG |
+| editor | 给出候选段落，不回写论文 |
+
+其余角色默认 Gemini；`--model gpt` 或 `gemini` 可加 `--copies 1` 至 `3`，`both` 各一份，启动相互隔离。复用同一课题锁、累计启动额度、超时与失败记录。结果与请求存入 `tasks/编号-角色/`，`report` 中 `task` 指相应目录名。单个失败也计数；其他已返回意见保留，不自动重试。主助手应区分意见、可复现实验和正式审稿，不自行将咨询结论登记为事实。
+
 ## 接管已有初稿（仅论文复评）
 
 ```sh
@@ -85,5 +124,5 @@ python3 commander.py resume trial01 --trust-tools --steps 7 --max-agents 22
 
 - `--steps` 默认 5 批，通常一轮。`--max-agents` 累计默认 12 个 Pi 启动名额；一轮通常 5 个，含可选顾问为 9 个。启动前整批预占，失败也计数，整批不够则停。`insufficient` 表示不足。`resume ... --trust-tools --max-agents 18` 将累计上限改成 18，不是再加 18。此预算**不是**请求数、token、费用、训练时间或 `ar.py` 的实验/API 预算。每个有工具代理可能多次请求模型。
 - 另一个终端 `python3 commander.py pause trial01` 请求当前批结束后暂停，不中断实验。`status` 看阶段、余额和下一批；`report` 另含启动历史与证据缺口。标准输出为 JSON，进度在标准错误。前台进程退出后没有后台常驻调度。课题锁仅阻止其他 Commander 同时派发，不拦截人工 `ar.py`。
-- `--timeout` 每个进程默认 900 秒，超时尝试终止其进程组。先核查现存进程、`ar.py ID status`、`show` 与运行目录。不要自动重发不明实验。失败后用 `resume` 从实际阶段恢复，已成功的同一交接序号顾问不会重跑。若调度器自身崩溃导致记录仍为 running，确认无残留后再加 `--recover`，保留 interrupted 记录。脱离进程组的任务需单独处理。
+- `--timeout` 每个进程默认 900 秒，超时尝试终止其进程组。先核查现存进程、`ar.py ID status`、`show` 与运行目录。不要自动重发不明实验。失败后用 `resume` 从实际阶段恢复，已成功的同一交接序号顾问不会重跑。若调度器自身崩溃导致记录仍为 running，确认无残留进程和未结算实验后，可用 `python3 commander.py recover trial01 --checked` 仅登记 interrupted，不派发、不解除暂停；只有明确授权恢复主线才用 `resume --recover`。脱离进程组的任务需单独处理。
 - `commander/state.json` 保存授权上限、目标与派发历史，编号 Markdown 为模型最终输出。`status: ok` 仅表示进程返回非空内容；工具代理另核对 `handoff`。实际结论以账本、冻结文件和原始运行记录为准。所有资料本地明文，备份整个课题，不提交到 Git。

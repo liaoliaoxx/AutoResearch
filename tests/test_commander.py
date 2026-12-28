@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import json, os, subprocess, sys, time
 from pathlib import Path
 
 args = sys.argv
+assert os.environ['AR_COMMANDER_CHILD'] == '1'
 assert args[args.index('--thinking') + 1] == 'high'
 assert '--no-session' in args and '--no-mcp' in args
 model = args[args.index('--model') + 1]
@@ -29,6 +31,15 @@ if mode == 'fail' and '查重' in text:
     sys.exit(3)
 if mode == 'pause':
     (base / 'commander/pause').touch()
+if '专项咨询角色' in text:
+    assert '--no-tools' in args and '--tools' not in args
+    assert 'PRIVATE_CONTEXT' not in text
+    if 'paper-reviewer' in text:
+        assert 'Confusion Time' in text and 'ONLY_THIS_DRAFT' in text
+    if mode == 'fail-gpt' and model.startswith('openai'):
+        sys.exit(3)
+    print('independent ' + model)
+    sys.exit()
 if '--no-tools' in args:
     assert model == ('openai/gpt-6.3-astra' if 'GPT统筹' in text else 'google-ai-ultra/gemini-4-neon')
     print('顾问建议')
@@ -47,6 +58,8 @@ folder = base / flow['folder']
 n = str(flow['round'])
 assert model == ('openai/gpt-6.3-astra' if phase in ('ready','executing') else 'google-ai-ultra/gemini-4-neon')
 if phase == 'planning':
+    if mode == 'pref':
+        assert 'PREFERENCE_NOTE' in text and '不是 Pi 主控' in text
     (folder / 'planner/task.md').write_text('教学：核对本地输入。')
     ar('collab', 'publish', n, '--pilot-reason', '教学测试')
 elif phase in ('ready', 'executing'):
@@ -88,10 +101,86 @@ class CommanderTests(unittest.TestCase):
             self.assertNotEqual(p.returncode, 0)
             return p.stderr
         self.assertEqual(p.returncode, 0, p.stderr)
-        return json.loads(p.stdout)
+        return p.stdout if action == 'brief' else json.loads(p.stdout)
 
     def resume(self, *args, **kwargs):
         return self.cli('resume', '--trust-tools', *args, **kwargs)
+
+    def test_private_consultation_does_not_resume_or_edit(self):
+        self.cli('start', '--max-agents', '2')
+        paused = self.cli('pause')
+        root = self.folder.parent
+        (root / 'brief.md').write_text('PRIVATE_CONTEXT')
+        draft = root / 'paper.md'
+        draft.write_text('ONLY_THIS_DRAFT')
+        db = (root / 'study.sqlite').read_bytes()
+        request = ('--role', 'paper-reviewer', '--model', 'both', '--instruction', '审稿', '--input', 'paper.md')
+        preview = self.cli('task', *request)
+        self.assertFalse(preview['dispatched'])
+        self.assertFalse((root / 'tasks').exists())
+        draft.write_text('changed')
+        self.assertIn('变更', self.cli('task', *request, '--send', preview['request'], fail=True))
+        draft.write_text('ONLY_THIS_DRAFT')
+        result = self.cli('task', *request, '--send', preview['request'])
+        self.assertEqual([Path(p).read_text().strip() for p in result['results']],
+                         ['independent ' + m for m in preview['models']])
+        self.assertEqual(result['agents_left'], 0)
+        self.assertEqual((root / 'study.sqlite').read_bytes(), db)
+        self.assertEqual(draft.read_text(), 'ONLY_THIS_DRAFT')
+        current = self.cli('status')
+        self.assertEqual(current['workflow'], paused['workflow'])
+        self.assertTrue(current['paused'])
+        self.assertIn('名额不足', self.cli('task', *request, '--send', preview['request'], fail=True))
+
+    def test_task_scope_and_lock(self):
+        self.cli('start')
+        root = self.folder.parent
+        (root / 'linked.md').symlink_to(root / 'brief.md')
+        args = ('--role', 'technical-reviewer', '--instruction', '评估')
+        for path in ['linked.md', '../other.md', '/etc/passwd', 'study.sqlite', '.hidden.md']:
+            self.cli('task', *args, '--input', path, fail=True)
+        request = self.cli('task', *args, '--copies', '3')
+        self.assertEqual(len(request['models']), 3)
+        with exclusive(self.folder):
+            self.assertIn('运行', self.cli('task', *args, '--copies', '3', '--send', request['request'], fail=True))
+        self.assertEqual(self.cli('status')['agents_left'], 12)
+
+    def test_consultation_failure_is_preserved(self):
+        self.cli('start')
+        args = ('--role', 'failure-analyst', '--model', 'both', '--instruction', '分析负结果')
+        preview = self.cli('task', *args)
+        self.cli('task', *args, '--send', preview['request'], fail=True, mode='fail-gpt')
+        state = self.cli('report')
+        self.assertEqual(state['agents_left'], 10)
+        self.assertEqual([x['status'] for x in state['history']], ['failed', 'ok'])
+        self.assertEqual(state['next_agents'], ['commander'])
+        self.assertIn('先核对', self.cli('brief'))
+
+    def test_supervision_and_context(self):
+        self.cli('start', '--max-agents', '20')
+        self.assertIn('未登记', self.cli('brief'))
+        self.assertFalse((self.folder / 'context.md').exists())
+        self.cli('preferences', '--note', 'PREFERENCE_NOTE', '--mode', 'interactive')
+        self.assertEqual(self.resume()['agents_left'], 19)
+        self.assertEqual(self.resume(mode='pref')['workflow']['phase'], 'ready')
+        result = self.resume('--mode', 'supervised', '--steps', '15', mode='next')
+        self.assertEqual(result['workflow']['round'], 2)
+        self.assertEqual(result['next_agents'], ['commander'])
+        self.assertEqual(result['mode'], 'interactive')
+        self.assertEqual(result['applied_mode'], 'supervised')
+        brief = self.cli('brief', '--save')
+        self.assertIn('PREFERENCE_NOTE', brief)
+        self.assertIn('收窄', brief)
+        self.assertIn('教学测试', (self.folder / 'milestones.md').read_text())
+        self.assertTrue((self.folder / 'pending_questions.md').is_file())
+        self.assertEqual(self.resume('--mode', 'autonomous')['workflow']['phase'], 'finished')
+
+    def test_autonomous_runs_across_rounds_and_stops_at_budget(self):
+        self.cli('start', '--mode', 'autonomous', '--max-agents', '6')
+        result = self.resume('--steps', '20', mode='next')
+        self.assertTrue(result['insufficient'])
+        self.assertEqual(result['workflow']['round'], 2)
+        self.assertEqual(result['next_agents'], ['planner'])
 
     def test_advice_only_never_launches_writers(self):
         state = self.cli('start', '--advisors', '--advice-only')
@@ -133,6 +222,45 @@ class CommanderTests(unittest.TestCase):
         self.assertTrue(self.resume(mode='pause')['paused'])
         self.assertEqual(self.cli('status')['agents_left'], 11)
         self.assertIn('未完成预期交接', self.resume(mode='noop', fail=True))
+
+    def test_unsettled_job_blocks_before_changing_pause_or_budget(self):
+        self.cli('start')
+        self.cli('pause')
+        db = sqlite3.connect(self.folder.parent / 'study.sqlite')
+        self.addCleanup(db.close)
+        with db:
+            db.execute("INSERT INTO jobs VALUES ('pending01','runs','started','{}')")
+        self.assertIn('pending01', self.cli('brief'))
+        self.assertIn('未结算', self.resume('--max-agents', '20', fail=True))
+        self.assertIn('未结算', self.cli('recover', '--checked', fail=True))
+        status = self.cli('status')
+        self.assertEqual(status['agents_left'], 12)
+        self.assertTrue(status['paused'])
+
+    def test_child_cannot_take_control(self):
+        self.cli('start')
+        self.env['AR_COMMANDER_CHILD'] = '1'
+        self.assertIn('子进程', self.cli('pause', fail=True))
+        self.assertIn('子进程', self.resume(fail=True))
+        self.assertIn('子进程', self.cli('brief', '--save', fail=True))
+        self.assertFalse(self.cli('status')['paused'])
+
+    def test_legacy_read_only_and_local_recovery(self):
+        self.cli('start')
+        self.folder.rename(self.folder.parent / 'before')
+        self.assertIn('未接入', self.cli('brief'))
+        self.cli('brief', '--save', fail=True)
+        self.assertFalse(self.folder.exists())
+        (self.folder.parent / 'before').rename(self.folder)
+        path = self.folder / 'state.json'
+        state = json.loads(path.read_text())
+        state['history'].append(dict(role='commander', seq=2, status='running'))
+        path.write_text(json.dumps(state))
+        self.cli('recover', fail=True)
+        result = self.cli('recover', '--checked')
+        self.assertEqual(result['last']['status'], 'interrupted')
+        self.assertEqual(result['agents_left'], 11)
+        self.assertEqual(result['next_agents'], ['commander'])
 
     def test_crash_recovery(self):
         self.cli('start')

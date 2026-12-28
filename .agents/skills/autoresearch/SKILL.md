@@ -1,9 +1,11 @@
 ---
 name: autoresearch
-description: 在 AutoResearch 仓库中用 Codex 和本地研究账本推进低预算机器学习科研。适用于按基线选择跨领域迁移、数学假设修正或算法效率优化路径，从宽泛兴趣发现问题、文献与跨领域技术迁移、已有技术寻找论文故事与应用场景（Story & Scenario Discovery）、设计和运行配对小试、基于证据写论文或续做已存课题。普通问答、单纯翻译和项目代码维护无需使用。
+description: 仅用于明确的单助手自主科研或手动协作执行。Pi 主助手管理课题、续研、专项审稿和调度用 autoresearch-commander。在 AutoResearch 仓库中用 Codex 和本地研究账本推进低预算机器学习科研。适用于按基线选择跨领域迁移、数学假设修正或算法效率优化路径，从宽泛兴趣发现问题、文献与跨领域技术迁移、已有技术寻找论文故事与应用场景（Story & Scenario Discovery）、设计和运行配对小试、基于证据写论文或续做已存课题。普通问答、单纯翻译和项目代码维护无需使用。
 ---
 
 # AutoResearch
+
+**身份优先**　Pi 主助手面对用户管理团队时，转到 [Commander Skill](../autoresearch-commander/SKILL.md)，不要把自己误当成实验执行员。下文适用于用户指定的单助手自主模式、手动协作和已派发的执行员。
 
 **优先分流**　先用 `python3 ar.py ID status` 读取已有课题的 workflow。若 mode 为 collaborative，仅读[执行说明](references/executor.md)与[交接协议](../../../docs/collaboration.md)，按当前轮次的任务单行动，跳过下文的自主科研步骤。若用户明确要求新建协作课题，init 后执行 `python3 ar.py ID collab start 1`，告知由 Gemini 规划。用户未选协作的新课题默认自主模式。
 

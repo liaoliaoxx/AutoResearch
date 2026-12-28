@@ -1,8 +1,10 @@
 # AutoResearch 工作约定
 
-**先看课题模式。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。实验执行员只在 ready 或 executing 阶段完成已发布的任务。研究决策、理论、方案、主笔和定稿归 Gemini。仅[Commander 论文团队](docs/commander.md)在 review 显式派发的独立 GPT 角色可整理证据、交叉审稿、核数、按 Gemini 绘图单绘图或排版，不得改主张、追加实验或操作交接。普通执行员不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
+**先区分调用身份，不按模型名称分工。** Pi 中直接面对用户的主助手管理 AutoResearch 时，优先读 [Commander Skill](.agents/skills/autoresearch-commander/SKILL.md)，从仓库根目录运行。新建、继续、查进度、暂停、选图、专项咨询和旧稿接管都走此入口。已有题先 `python3 commander.py brief ID`。主控可跨阶段调度、只读分析与汇报，不替 Gemini 交接或决定；只看、只讨论、只审稿不执行 resume。被派发的进程不能升级为主控。无工具专项咨询可在任意阶段按显式授权独立分析或起草候选修改，不写主稿或科研账本。
 
-这是独立的本地科研工作区。用用户的语言交流。对“启动 AutoResearch”“继续研究”“用这些论文设计实验”“已有技术找论文故事和应用场景”“从实验写论文”等请求，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
+**以下是普通执行员与手动协作规则。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。实验执行员只在 ready 或 executing 阶段完成已发布的任务。研究决策、理论、方案、主笔和定稿归 Gemini。仅[Commander 论文团队](docs/commander.md)在 review 显式派发的独立 GPT 角色可整理证据、交叉审稿、核数、按 Gemini 绘图单绘图或排版，不得改主张、追加实验或操作交接。普通执行员不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
+
+这是独立的本地科研工作区。用用户的语言交流。用户明确要求单助手自主模式或手动协作时，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
 
 - 一旦选定基线，按 [三条科研路径](docs/routes.md) 提取事实，主动执行 route 比较候选，不要求用户预选路径。优先做最低成本的反证。纯系统优化不能作为算法效率路线起点。
 - 自主课题有明确技术后，按[论文故事与场景挖掘](docs/story.md)比较候选问题并维护课题 story.md。首次确定对标前提出候选，正式验证前根据初证选择主线，写作前核对证据。只将选定主张必需的正式比较写入 benchmark.cases。协作模式由 Gemini 负责此流程。

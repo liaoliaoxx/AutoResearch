@@ -16,7 +16,7 @@ def invoke(model, prompt, tools, timeout, images=()):
            '--model', model, '--thinking', 'high']
     cmd += ['--tools', 'read,write,edit,bash'] if tools else ['--no-tools']
     cmd.extend('@' + str(path) for path in images)
-    env = {**os.environ, 'AR_HOME': str(HOME)}
+    env = {**os.environ, 'AR_HOME': str(HOME), 'AR_COMMANDER_CHILD': '1'}
     # Pass research material through stdin, not the process list.
     proc = subprocess.Popen(cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,

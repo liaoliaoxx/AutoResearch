@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack, closing, contextmanager
 from shutil import rmtree
 
-from . import collab, figures, paper_team, pi_runner
+from . import assignments, briefing, collab, figures, paper_team, pi_runner
 from .core import HOME, ROOT, Study, check, digest, encode, now, slug, write
 
 # Frozen assignments are never amended by the coordinator or advisors.
@@ -67,7 +67,7 @@ def create(args):
     ar(name, 'collab', 'start', '1')
     folder = base / 'commander'
     folder.mkdir(mode=0o700)
-    save(folder, dict(target=args.target, goal=args.goal, advisors=args.advisors,
+    save(folder, dict(target=args.target, goal=args.goal, advisors=args.advisors, mode=args.mode,
                       limit=args.max_agents, history=[], paper_team=args.goal == 'submission'))
 
 
@@ -104,7 +104,7 @@ def adopt(args):
                     data = figures.read_bytes(base, name, 64_000_000)
                     (archive / (base / name).name).write_bytes(data)
                     hashes[name] = digest(data)
-            save(folder, dict(target=args.target, goal=args.goal, advisors=False,
+            save(folder, dict(target=args.target, goal=args.goal, advisors=False, mode=args.mode,
                               limit=args.max_agents, history=[], paper_team=True,
                               adopted=dict(source=original, seq=flow['seq'], originals=hashes)))
             study.db.commit()
@@ -204,12 +204,23 @@ def dispatch(folder, state, status, roles, timeout, done, key):
             text = paper_team.prompt(folder.parent, state, status['workflow'], role, done)
         else:
             text = prompt(folder, status, state, role)
+        text = f'Commander 子进程，当前角色 {role}，不是 Pi 主控。不得代管、嵌套派发或追加授权。\n' + text
+        if role in ('planner', 'lead', 'director'):
+            note = briefing.preferences(folder)
+            if note:
+                text += '\n用户偏好（仅供参考，不改变权限、预算和冻结条件）：' + encode(note)
         images = figures.images(folder.parent, state, role, done)
         if role in paper_team.ROLES:
             entry['input'] = key
         entry['tools'] = role in paper_team.TOOLS or role in ('planner', 'lead', 'executor', 'finalizer')
         state['history'].append(entry)
         jobs.append((entry, text, images))
+    launch(folder, state, jobs, timeout, folder, done)
+
+
+def launch(folder, state, jobs, timeout, destination, done):
+    for entry, _, _ in jobs:
+        entry['batch'] = len(state['history']) - len(jobs) + 1
     save(folder, state)  # Reserve every launch before starting any processes.
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {pool.submit(pi_runner.invoke, e['model'], text, e['tools'],
@@ -218,7 +229,7 @@ def dispatch(folder, state, status, roles, timeout, done, key):
             e = futures[future]
             try:
                 text = future.result() + '\n'
-                write(folder / e['file'], text)
+                write(destination / e['file'], text)
                 if e['role'] in paper_team.ROLES:
                     paper_team.record(folder.parent, e, text, done)
                 e['status'] = 'ok'
@@ -229,13 +240,61 @@ def dispatch(folder, state, status, roles, timeout, done, key):
     check(all(e['status'] == 'ok' for e, _, _ in jobs), '调用失败，查看 report，核对后 resume')
 
 
+def task(args, folder):
+    """Preview is read-only. Sending is bound to the exact prompt, models and inputs."""
+    preview, *payload = assignments.prepare(args, folder.parent)
+    if not args.send:
+        state = load(folder)
+        return dict(preview, dispatched=False, agents_left=state['limit'] - len(state['history']))
+    with exclusive(folder):
+        state = load(folder)
+        check(args.send == preview['request'], '材料、模型或指令已变更，请重新预览确认')
+        check(not any(e['status'] == 'running' for e in state['history']), '仍有未确认的子进程')
+        check(len(state['history']) + len(preview['models']) <= state['limit'], '专项任务名额不足')
+        before = snapshot(args.id)
+        check(not briefing.unsettled(before), '存在未结算实验，先核实')
+        directory, jobs = assignments.reserve(folder.parent, state, before['workflow']['seq'],
+                                              preview, *payload)
+        launch(folder, state, jobs, args.timeout, directory, {})
+        check(snapshot(args.id) == before, '专项任务期间科研状态发生变化，先核实')
+        return dict(preview, dispatched=True, agents_left=state['limit'] - len(state['history']),
+                    results=[str(directory / e['file']) for e, _, _ in jobs])
+
+
+def preferences(args, folder):
+    with exclusive(folder):
+        state = load(folder)
+        check(not any(e['status'] == 'running' for e in state['history']), '仍有未确认的子进程')
+        check(args.note is not None or args.mode, '请指定 --note 或 --mode')
+        if args.note is not None:
+            check(len(args.note.encode()) <= 6000, '用户偏好超过 6000 字节')
+            write(folder / 'user_preferences.md', args.note)
+        if args.mode:
+            state['mode'] = args.mode
+            save(folder, state)
+
+
+def mark_interrupted(state, checked):
+    for e in state['history']:
+        if e['status'] == 'running':
+            check(checked, '上次异常退出，请核实无残留进程后使用 recover ID --checked 或 resume --recover')
+            e.update(status='interrupted', ended=now())
+
+
+def recover(args, folder):
+    with exclusive(folder):
+        state = load(folder)
+        check(not briefing.unsettled(snapshot(args.id)), '仍有未结算实验，先核实')
+        mark_interrupted(state, args.checked)
+        save(folder, state)
+
+
 def run(args, folder):
     with exclusive(folder):
         state = load(folder)
-        for e in state['history']:
-            if e['status'] == 'running':
-                check(args.recover, '上次异常退出，请核实无残留进程后使用 --recover')
-                e.update(status='interrupted', ended=now())
+        status = snapshot(args.id)
+        check(not briefing.unsettled(status), '存在未结算任务，请先核实，不重复派发')
+        mark_interrupted(state, args.action == 'resume' and args.recover)
         if args.max_agents is not None:
             check(args.max_agents >= len(state['history']), '累计上限低于已派发次数')
             state['limit'] = args.max_agents
@@ -243,13 +302,17 @@ def run(args, folder):
             state['paper_team'] = True
         save(folder, state)
         pause = folder / 'pause'
-        if args.action == 'resume':
+        if args.action == 'resume' and args.trust_tools:
             pause.unlink(missing_ok=True)
-        for _ in range(args.steps):
+        mode = args.mode or state.get('mode', 'autonomous')
+        start_count = len(state['history'])
+        for index in range(1 if mode == 'interactive' else args.steps):
             if pause.exists():
                 break
-            status = snapshot(args.id)
+            if index:
+                status = snapshot(args.id)
             flow = status['workflow']
+            check(not briefing.unsettled(status), '存在未结算任务，请先核实，不重复派发')
             roles, done, key = pending(folder, status, state)
             if not roles or len(state['history']) + len(roles) > state['limit']:
                 break
@@ -274,6 +337,14 @@ def run(args, folder):
                 state['history'][-1]['handoff'] = valid
                 save(folder, state)
                 check(valid, '未完成预期交接，检查 report 与代理摘要后再恢复')
+            if mode == 'supervised' and (after['round'] != flow['round'] or
+                    (roles == ['lead'] and paper_team.active(updated, state)) or
+                    (roles == ['executor'] and after.get('outcome') in ('blocked', 'partial'))):
+                break
+        if args.trust_tools and len(state['history']) > start_count:
+            info = summary(args.id, folder, False, status=updated)
+            briefing.render(args.id, folder, info, persist=True, status=updated)
+        return mode
 
 
 def select_figures(args, folder):
@@ -285,9 +356,24 @@ def select_figures(args, folder):
         save(folder, state)
 
 
-def summary(name, folder, detailed):
+def brief(name, folder, persist):
+    if not folder.exists():
+        check(not persist, '未接入 Commander 的课题仅支持只读简报')
+        return briefing.render(name, folder, {})
+    if persist:
+        with exclusive(folder):
+            return briefing.render(name, folder, summary(name, folder, False), True)
+    try:
+        info = summary(name, folder, False)
+    except (ValueError, OSError, KeyError) as exc:
+        info = dict(blocked=str(exc))
+    return briefing.render(name, folder, info)
+
+
+def summary(name, folder, detailed, *, status=None):
     state = load(folder)
-    status = snapshot(name)
+    if status is None:
+        status = snapshot(name)
     flow = status['workflow']
     roles, done, _ = pending(folder, status, state)
     left = state['limit'] - len(state['history'])
@@ -295,6 +381,13 @@ def summary(name, folder, detailed):
                   paused=(folder / 'pause').exists(), remaining=status['remaining'],
                   agents_left=left, next_agents=roles, insufficient=left < len(roles),
                   logs=str(folder), last=state['history'][-1] if state['history'] else None)
+    history = state['history']
+    last_batch = history[-1].get('batch') if history else None
+    result.update(mode=state.get('mode', 'autonomous'), unsettled=briefing.unsettled(status),
+                  running=[e['role'] for e in history if e['status'] == 'running'],
+                  failed_batch=[e['role'] for e in history if last_batch and e.get('batch') == last_batch
+                                and (e['status'] in ('failed', 'interrupted') or e.get('handoff') is False)],
+                  last_task=next((e['task'] for e in reversed(history) if 'task' in e), None))
     if 'adopted' in state:
         result['adopted_from'] = state['adopted']['source']
     if figures.SCOUT in done:
