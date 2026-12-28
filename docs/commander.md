@@ -81,7 +81,7 @@ python3 commander.py report trial01
 | ready / executing | 无 | GPT 领取或续做，按冻结任务实现、运行、复现、整理产物 | review |
 | review | GPT 统筹，可选并行 Gemini 证据评审与反方 | Gemini 复评、登记决定 | 新一轮 planning、论文团队或 finished |
 
-GPT 指 `openai/gpt-6.3-astra`，Gemini 指 `google-ai-ultra/gemini-4-neon`。`--advisors` 在创建时选择，顾问共享同一批次但不共享回答。查重建议不是已查重，独立意见不能替代正式审稿记录。`next` 后不在同一进程继续规划。排版、编译、绘图与复现按需由负责人写入任务单，非固定产物。
+GPT 指 `openai/gpt-6.3-astra`。Gemini 默认 `google-ai-ultra/gemini-4-neon`；经授权可在 `start`、`resume` 或 `task` 加 `--gemini carbon` 选 `google-ai-ultra/gemini-4-carbon`，或显式 `--gemini neon`。只影响本次派发的全部 Gemini 角色，不持久化、不自动切换，也不重做已成功的角色。专项任务预览与发送要使用同一型号。`--advisors` 在创建时选择，顾问共享同一批次但不共享回答。查重建议不是已查重，独立意见不能替代正式审稿记录。`next` 后不在同一进程继续规划。排版、编译、绘图与复现按需由负责人写入任务单，非固定产物。
 
 `--goal` 取 pilot、mechanism、empirical、submission（默认）。执行前若发布阶段超过目标则停派；研究是否达标仍按 [协作协议](collaboration.md) 和 [证据标准](quality.md) 判断。可提前停止；finished 不等于有论文，submission 不代表已提交或被录用。
 
@@ -119,6 +119,23 @@ python3 commander.py resume trial01 --trust-tools --steps 7 --max-agents 22
 `status` 的 `next_agents` 给出下一批；`edition` 指向 `paper/edition-编号/`。目录内 `draft.md` 是送审原稿，`review.md` 汇总两份评审与核数，`paper.md` 是修订稿，`response.md` 是回应，`main.tex` 是排版源码。单份意见及排版日志见 `commander/`。结题前要用本版 `review_file` 登记 readiness。本版另有 `figure-brief.md`、`method.svg`、`method.png`，登记后这八份文件改动会使实证复核过期，不自动重启已结束课题。
 
 同轮、同材料的成功工作可以复用；失败只重派缺项。不要覆盖交付原件。更新写作卡或其他源材料触发新版本；需要新实验必须由研究负责人走 `next`。若只需改稿，负责人在写作卡记录修改要求，留在 review。对新数据或实质改动不能沿用旧稿的评审结论。没有自动投稿。
+
+## 实时进度与无活动检测
+
+需要支持 `pi -p --mode json` 的 Pi。示例（仅在已授权的情况下执行）：
+
+```sh
+python3 commander.py resume trial01 --mode supervised --trust-tools --steps 2 \
+  --gemini carbon --heartbeat 30 --timeout 1800
+# 若当前界面缓冲标准错误，可在另一终端查询：
+python3 commander.py status trial01
+python3 commander.py brief trial01
+```
+
+- 默认每 30 秒在标准错误打印每位代理的 PID、阶段、已用时间、无事件时间、工具次数和文本输出量。`--heartbeat 60` 可调整间隔。`status.live` 是运行中各角色最近一次记录，不是进程存活证明。看 `progress.at` 判断记录是否过时。正常结束时 `live` 为空；历史见 `report`。
+- `commander/编号.events.jsonl` 在收到工具开始、结束、模型重试和心跳时刷新，可用 `tail -f` 跟踪。默认只记时间、工具名、成功与否、输出量等，不记提示、参数、思考内容或工具原文。最终交付只取正常完成的最后一条助手回答。仅在确认可保存工具文本时加 `--log-tool-output`，每次工具结束附前 2000 字符到本地事件日志（权限 0600），可能包含敏感数据，不进入 `status`，不要公开。日志不是实验凭证。
+- 连续 300 秒无 Pi 事件会提醒，默认不因静默取消。明确需要时可加 `--idle-timeout 600`，连续 600 秒无事件就终止该代理，记失败，不自动重试。心跳不重置无活动时间；有事件也不延长 `--timeout`。长计算、服务端等待可能没有事件，静默不等于死锁。
+- `Ctrl+C`、`SIGTERM`、`SIGHUP` 中断当前派发时，终止尚在运行的代理进程组，记录 `interrupted`，不退额度。每位代理另有独立监护进程；即使 Commander 被强杀，监护进程也会在发现父进程退出后清理对应进程组。强杀可能来不及更新账本；监护进程也被强杀或任务自行脱离进程组时不能保证清理。仍需先核查进程、日志和实验，再按下方流程恢复。希望当前批正常做完请用 `pause`。
 
 ## 限额、暂停与故障
 

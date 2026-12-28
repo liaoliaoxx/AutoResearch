@@ -15,14 +15,14 @@ ROLES = {
     'paper-reviewer': '按给定九维协议审阅指定稿件，未见全文或图像时明确限制。',
     'editor': '只返回指定段落的候选改稿和修改依据，保留原有数字、来源与边界，不宣称已经改稿。',
 }
-MODELS = {'gpt': pi_runner.GPT, 'gemini': pi_runner.GEMINI}
 
 
 def prepare(args, base):
     instruction = sys.stdin.read() if args.instruction == '-' else args.instruction
     check(instruction.strip(), '专项任务需要明确问题')
     model = args.model or ('gpt' if args.role == 'evidence-auditor' else 'gemini')
-    models = list(MODELS.values()) if model == 'both' else [MODELS[model]] * args.copies
+    choices = {'gpt': pi_runner.GPT, 'gemini': pi_runner.GEMINI_MODELS[args.gemini]}
+    models = list(choices.values()) if model == 'both' else [choices[model]] * args.copies
     check(model != 'both' or args.copies == 1, '双模型各一份，不叠加 copies')
     files, materials, images = {}, {}, []
     for name in args.input:

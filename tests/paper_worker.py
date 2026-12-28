@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Offline Pi stand-in. Never import this file as a test module."""
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ def png(color):
             + chunk(b'IDAT', zlib.compress((b'\0' + bytes([color]) * 1600) * 200))
             + chunk(b'IEND', b''))
 
+assert sys.argv[sys.argv.index('--mode') + 1] == 'json'
+sys.stdout = io.StringIO()
 base = Path(os.environ['AR_HOME']) / 's'
 text = sys.stdin.read()
 model = sys.argv[sys.argv.index('--model') + 1]
@@ -98,3 +101,8 @@ else:
                  ('collab', 'finish', '6', '--result', 'submission')]:
         subprocess.run([sys.executable, 'ar.py', 's', *args], check=True, stdout=subprocess.DEVNULL)
     print('Finalized')
+
+answer = sys.stdout.getvalue()
+sys.stdout = sys.__stdout__
+print(json.dumps(dict(type='message_end', message=dict(role='assistant', stopReason='stop',
+                                                      content=[dict(type='text', text=answer)]))))

@@ -2,9 +2,12 @@
 
 import fcntl
 import json
+import os
+import signal
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
+from queue import SimpleQueue
 from contextlib import ExitStack, closing, contextmanager
 from shutil import rmtree
 
@@ -185,12 +188,12 @@ goal 是研究上限：达到即按真实证据 finish，不追求更高阶段�
 不为达到目标伪造证据。最后只输出交接摘要和证据路径。状态：{encode(context)}'''
 
 
-def dispatch(folder, state, status, roles, timeout, done, key):
+def dispatch(folder, state, status, roles, args, done, key):
     seq = status['workflow']['seq']
     jobs = []
     for role in roles:
         use_gpt = role in ('commander', 'executor') or role in paper_team.GPT
-        model = pi_runner.GPT if use_gpt else pi_runner.GEMINI
+        model = pi_runner.GPT if use_gpt else pi_runner.GEMINI_MODELS[args.gemini]
         entry = dict(seq=seq, role=role, model=model, started=now(), status='running',
                      file=f"{len(state['history']) + 1:04d}-{role}.md")
         if role in (figures.SCOUT, figures.BRIEF, figures.ARTIST):
@@ -215,28 +218,66 @@ def dispatch(folder, state, status, roles, timeout, done, key):
         entry['tools'] = role in paper_team.TOOLS or role in ('planner', 'lead', 'executor', 'finalizer')
         state['history'].append(entry)
         jobs.append((entry, text, images))
-    launch(folder, state, jobs, timeout, folder, done)
+    launch(folder, state, jobs, args, folder, done)
 
 
-def launch(folder, state, jobs, timeout, destination, done):
-    for entry, _, _ in jobs:
-        entry['batch'] = len(state['history']) - len(jobs) + 1
-    save(folder, state)  # Reserve every launch before starting any processes.
-    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = {pool.submit(pi_runner.invoke, e['model'], text, e['tools'],
-                               timeout, images): e for e, text, images in jobs}
-        for future in as_completed(futures):
-            e = futures[future]
-            try:
-                text = future.result() + '\n'
-                write(destination / e['file'], text)
-                if e['role'] in paper_team.ROLES:
-                    paper_team.record(folder.parent, e, text, done)
-                e['status'] = 'ok'
-            except (OSError, ValueError, subprocess.SubprocessError) as exc:
-                e.update(status='failed', error=str(exc))
-            e['ended'] = now()
+def launch(folder, state, jobs, args, destination, done):
+    batch = len(state['history']) - len(jobs) + 1
+    events = SimpleQueue()
+    stopped = False
+
+    def interrupt(*_):
+        nonlocal stopped
+        stopped = True
+
+    # Workers never write shared state. Serialize their progress and completions here.
+    with ExitStack() as stack:
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous = signal.signal(sig, interrupt)
+            stack.callback(signal.signal, sig, previous)
+        logs = {}
+        for i, (entry, _, _) in enumerate(jobs, batch):
+            entry.update(batch=batch, events=f'{i:04d}.events.jsonl', timeout=args.timeout,
+                         idle_timeout=args.idle_timeout)
+        save(folder, state)  # Reserve every launch before starting any processes.
+        for i, (entry, _, _) in enumerate(jobs, batch):
+            logs[i] = stack.enter_context(open(folder / entry['events'], 'x', encoding='utf-8',
+                                               opener=lambda path, flags: os.open(path, flags, 0o600)))
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=len(jobs)))
+        stack.callback(interrupt)  # Cancel before joining workers on unexpected errors.
+        for i, (e, text, images) in enumerate(jobs, batch):
+            future = pool.submit(pi_runner.invoke, e['model'], text, e['tools'], args.timeout, images,
+                                 heartbeat=args.heartbeat, idle_timeout=args.idle_timeout,
+                                 log_tool_output=args.log_tool_output, cancelled=lambda: stopped,
+                                 emit=lambda item, n=i: events.put((n, item)))
+            future.add_done_callback(lambda result, n=i: events.put((n, result)))
+        pending_count = len(jobs)
+        while pending_count:
+            i, item = events.get()
+            e = jobs[i - batch][0]
+            if isinstance(item, dict):
+                e['progress'] = {k: v for k, v in item.items() if k != 'preview'}
+                if item['event'] in ('started', 'heartbeat', 'idle_warning'):
+                    print(f"{e['role']} {e['model']} PID={item['pid']} {item['event']} "
+                          f"{item['stage']} 已用 {item['elapsed_s']}s 无事件 {item['idle_s']}s "
+                          f"工具 {item['tools']} 次，输出 {item['text_chars']} 字符",
+                          file=sys.stderr, flush=True)
+            else:
+                pending_count -= 1
+                try:
+                    text = item.result() + '\n'
+                    write(destination / e['file'], text)
+                    if e['role'] in paper_team.ROLES:
+                        paper_team.record(folder.parent, e, text, done)
+                    e['status'] = 'ok'
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    e.update(status='interrupted' if isinstance(exc, InterruptedError) else 'failed',
+                             error=str(exc))
+                e['ended'] = now()
+                item = dict(at=e['ended'], event=e['status'])
+            print(encode(item), file=logs[i], flush=True)
             save(folder, state)
+        check(not stopped, '调度已中断，请核对 report、进程与产物')
     check(all(e['status'] == 'ok' for e, _, _ in jobs), '调用失败，查看 report，核对后 resume')
 
 
@@ -255,7 +296,7 @@ def task(args, folder):
         check(not briefing.unsettled(before), '存在未结算实验，先核实')
         directory, jobs = assignments.reserve(folder.parent, state, before['workflow']['seq'],
                                               preview, *payload)
-        launch(folder, state, jobs, args.timeout, directory, {})
+        launch(folder, state, jobs, args, directory, {})
         check(snapshot(args.id) == before, '专项任务期间科研状态发生变化，先核实')
         return dict(preview, dispatched=True, agents_left=state['limit'] - len(state['history']),
                     results=[str(directory / e['file']) for e, _, _ in jobs])
@@ -323,7 +364,7 @@ def run(args, folder):
                 check(stages[flow['stage']] <= stages[state['goal']], '任务超过目标阶段，停止')
             print(f"第 {flow['round']} 轮 {flow['phase']} → {', '.join(roles)}",
                   file=sys.stderr, flush=True)
-            dispatch(folder, state, status, roles, args.timeout, done, key)
+            dispatch(folder, state, status, roles, args, done, key)
             updated = snapshot(args.id)
             after = updated['workflow']
             if roles[0] in ADVICE or roles[0] in paper_team.ROLES:
@@ -385,6 +426,8 @@ def summary(name, folder, detailed, *, status=None):
     last_batch = history[-1].get('batch') if history else None
     result.update(mode=state.get('mode', 'autonomous'), unsettled=briefing.unsettled(status),
                   running=[e['role'] for e in history if e['status'] == 'running'],
+                  live=[{k: e.get(k) for k in ('role', 'model', 'started', 'events', 'progress')}
+                        for e in history if e['status'] == 'running'],
                   failed_batch=[e['role'] for e in history if last_batch and e.get('batch') == last_batch
                                 and (e['status'] in ('failed', 'interrupted') or e.get('handoff') is False)],
                   last_task=next((e['task'] for e in reversed(history) if 'task' in e), None))

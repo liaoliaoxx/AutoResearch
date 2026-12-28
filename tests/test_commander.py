@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from lab.commander import exclusive
@@ -21,12 +22,36 @@ assert os.environ['AR_COMMANDER_CHILD'] == '1'
 assert args[args.index('--thinking') + 1] == 'high'
 assert '--no-session' in args and '--no-mcp' in args
 model = args[args.index('--model') + 1]
+assert args[args.index('--mode') + 1] == 'json'
+
+def send(kind, **kwargs):
+    print(json.dumps(dict(type=kind, **kwargs), ensure_ascii=False), flush=True)
+
+def answer(value, reason='stop'):
+    send('message_end', message=dict(role='assistant', stopReason=reason,
+         content=[dict(type='thinking', thinking='NOT_FOR_LOG'), dict(type='text', text=value)]))
+
 text = sys.stdin.read()
 assert '教学' not in args
 base = Path(os.environ['AR_HOME']) / 'relay'
 mode = os.environ.get('FAKE_MODE')
-if mode == 'timeout':
-    time.sleep(10)
+if mode in ('timeout', 'events', 'abort', 'active'):
+    send('session', id='NOT_FOR_LOG')
+    send('turn_start')
+    answer('NOT_FOR_LOG', 'toolUse')
+    send('tool_execution_start', toolName='bash', args={'command':'NOT_FOR_LOG'})
+    send('tool_execution_end', toolName='bash', result=dict(content=[dict(type='text', text='NOT_FOR_LOG')]))
+    if mode == 'abort':
+        answer('NOT_FOR_LOG', 'aborted')
+        sys.exit()
+    if mode == 'timeout':
+        time.sleep(15)
+    if mode == 'active':
+        for _ in range(7):
+            send('message_update', assistantMessageEvent=dict(type='text_delta',delta='NOT_FOR_LOG'))
+            time.sleep(.25)
+    answer('最终回答')
+    sys.exit()
 if mode == 'fail' and '查重' in text:
     sys.exit(3)
 if mode == 'pause':
@@ -38,15 +63,16 @@ if '专项咨询角色' in text:
         assert 'Confusion Time' in text and 'ONLY_THIS_DRAFT' in text
     if mode == 'fail-gpt' and model.startswith('openai'):
         sys.exit(3)
-    print('independent ' + model)
+    answer('independent ' + model)
     sys.exit()
 if '--no-tools' in args:
-    assert model == ('openai/gpt-6.3-astra' if 'GPT统筹' in text else 'google-ai-ultra/gemini-4-neon')
-    print('顾问建议')
+    gemini = 'google-ai-ultra/gemini-4-' + ('carbon' if mode == 'carbon' else 'neon')
+    assert model == ('openai/gpt-6.3-astra' if 'GPT统筹' in text else gemini)
+    answer('顾问建议')
     sys.exit()
 assert '--tools' in args
 if mode == 'noop':
-    print('声称完成，但没有交接')
+    answer('声称完成，但没有交接')
     sys.exit()
 
 def ar(*args):
@@ -76,7 +102,7 @@ else:
         ar('collab', 'next', n)
     else:
         ar('collab', 'finish', n, '--result', 'stopped')
-print('完成')
+answer('完成')
 '''
 
 
@@ -105,6 +131,88 @@ class CommanderTests(unittest.TestCase):
 
     def resume(self, *args, **kwargs):
         return self.cli('resume', '--trust-tools', *args, **kwargs)
+
+    def test_gemini_override_and_task_token(self):
+        self.cli('start', '--advisors')
+        self.resume('--gemini', 'carbon', '--steps', '1', mode='carbon')
+        entries = self.cli('report')['history']
+        self.assertEqual([e['model'].split('/')[-1] for e in entries],
+                         ['gpt-6.3-astra', 'gemini-4-carbon', 'gemini-4-carbon'])
+        self.assertTrue(self.resume('--steps', '1')['last']['model'].endswith('neon'))
+        args = ('--role', 'editor', '--instruction', '核实')
+        request = self.cli('task', *args, '--gemini', 'carbon')
+        self.assertTrue(request['models'][0].endswith('carbon'))
+        self.assertIn('变更', self.cli('task', *args, '--send', request['request'], fail=True))
+        self.cli('task', *args, '--gemini', 'carbon', '--send', request['request'])
+
+    def test_events_and_idle_timeout(self):
+        self.cli('start')
+        self.resume('--heartbeat', '1', '--idle-timeout', '1', mode='timeout', fail=True)
+        last = self.cli('status')['last']
+        self.assertIn('无活动超时', last['error'])
+        self.assertEqual(last['status'], 'failed')
+        self.resume(mode='abort', fail=True)
+        self.assertFalse((self.folder / '0002-commander.md').exists())
+        last = self.resume('--steps', '1', '--heartbeat', '1', '--idle-timeout', '1', mode='active')['last']
+        self.assertEqual((self.folder / last['file']).read_text().strip(), '最终回答')
+        log = self.folder / last['events']
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        events = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertIn('heartbeat', [e['event'] for e in events])
+        end = next(e for e in events if e['event'] == 'tool_execution_end')
+        self.assertEqual((end['tool'], end['output_chars']), ('bash', 11))
+        self.assertNotIn('NOT_FOR_LOG', log.read_text() + (self.folder / 'state.json').read_text())
+
+    def test_tool_preview_is_opt_in_and_log_only(self):
+        self.cli('start')
+        last = self.resume('--steps', '1', '--log-tool-output', mode='events')['last']
+        log = (self.folder / last['events']).read_text()
+        self.assertIn('"preview": "NOT_FOR_LOG"', log)
+        self.assertEqual(log.count('NOT_FOR_LOG'), 1)
+        self.assertNotIn('NOT_FOR_LOG', (self.folder / 'state.json').read_text())
+
+    def stop_during_batch(self, force):
+        cmd = [sys.executable, 'commander.py', 'resume', 'relay', '--trust-tools', '--heartbeat', '1']
+        with subprocess.Popen(cmd, cwd=ROOT, env=dict(self.env, FAKE_MODE='timeout'),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as parent:
+            try:
+                for _ in range(100):
+                    state = json.loads((self.folder / 'state.json').read_text())
+                    if state['history'] and all(e.get('progress', {}).get('pid') and
+                                                e['progress']['tools'] for e in state['history']):
+                        break
+                    time.sleep(.05)
+                live = self.cli('status')['live']
+                self.assertEqual(len(live), 3)
+                self.assertIn('调用工具 1 次', self.cli('brief'))
+                pids = [e['progress']['pid'] for e in live]
+                self.assertTrue(all(pids))
+            finally:
+                parent.kill() if force else parent.terminate()
+                parent.communicate(timeout=5)
+        for pid in pids:
+            for _ in range(50):
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(.05)
+            else:
+                self.fail(f'Pi process still alive: {pid}')
+
+    def test_cancel_parallel_batch(self):
+        self.cli('start', '--advisors')
+        self.stop_during_batch(False)
+        state = self.cli('report')
+        self.assertFalse(state['running'])
+        self.assertEqual(state['agents_left'], 9)
+        self.assertEqual([e['status'] for e in state['history']], ['interrupted'] * 3)
+
+    def test_guard_survives_commander_kill(self):
+        self.cli('start', '--advisors')
+        self.stop_during_batch(True)
+        self.assertEqual(len(self.cli('status')['running']), 3)
+        self.assertFalse(self.cli('recover', '--checked')['running'])
 
     def test_private_consultation_does_not_resume_or_edit(self):
         self.cli('start', '--max-agents', '2')

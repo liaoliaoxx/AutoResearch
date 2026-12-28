@@ -49,7 +49,7 @@ python3 demo.py
 | 角色 | 默认配置 | 主要工作 |
 |---|---|---|
 | Pi 主助手 | 当前会话模型 | 理解要求、检查授权、调用 Commander、解释证据 |
-| Gemini 子进程 | `google-ai-ultra/gemini-4-neon`，`high` | 研究规划、实验设计、方向判断、图示内容、论文主笔 |
+| Gemini 子进程 | 默认 `google-ai-ultra/gemini-4-neon`，可用 `--gemini carbon` 选 `google-ai-ultra/gemini-4-carbon`，`high` | 研究规划、实验设计、方向判断、图示内容、论文主笔 |
 | GPT 子进程 | `openai/gpt-6.3-astra`，`high` | 工程实现、实验执行、独立审稿、核数、绘图和排版 |
 
 Commander 不会更改你的主会话模型，也不会在默认子模型不可用时自行更换供应商。你不需要另外开两个聊天窗口传递消息。
@@ -358,6 +358,7 @@ Gemini 与 GPT，并使用本机工具。继续最多 7 批，每个进程限时
 | 每轮计划、执行交付与决定 | `rounds/round_编号/planner/`、`executor/`、`review/` |
 | 实验原件与汇总 | `runs/运行ID/`、`report.md` |
 | 调度记录与跨会话索引 | `commander/state.json`、`context.md`、`milestones.md`、`pending_questions.md`、`user_preferences.md` |
+| [实时进度与无活动检测](commander.md#实时进度与无活动检测) | `status` 的 `live`、`commander/编号.events.jsonl`，默认每 30 秒心跳 |
 | 单独咨询的请求与回答 | `tasks/编号-角色/` |
 | 选图页面 | `paper/references-编号/index.html` |
 | 送审初稿、评审、回应与修订稿 | `paper/edition-编号/` 内的 `draft.md`、`review.md`、`response.md`、`paper.md` |

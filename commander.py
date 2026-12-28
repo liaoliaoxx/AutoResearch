@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from lab import assignments, briefing, commander
+from lab import assignments, briefing, commander, pi_runner
 from lab.core import HOME, check, slug
 
 
@@ -25,6 +25,13 @@ def main():
                    'brief', 'task', 'preferences', 'recover'):
         p = commands.add_parser(action)
         p.add_argument('id')
+        if action in ('start', 'resume', 'task'):
+            p.add_argument('--gemini', choices=pi_runner.GEMINI_MODELS, default='neon',
+                           help='本次 Gemini 角色使用的模型，默认 neon')
+            p.add_argument('--heartbeat', type=positive, default=30, help='进度心跳间隔秒数，默认 30')
+            p.add_argument('--idle-timeout', type=positive, help='连续无 Pi 事件多少秒后终止，默认仅提醒')
+            p.add_argument('--log-tool-output', action='store_true',
+                           help='额外在本地事件日志记录工具文本前 2000 字符，可能含敏感信息')
         if action in ('start', 'adopt', 'resume', 'preferences'):
             p.add_argument('--mode', choices=briefing.MODES,
                            default='supervised' if action in ('start', 'adopt') else None,

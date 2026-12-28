@@ -28,6 +28,12 @@ def questions(status, info):
         items.append('交接核验未通过：' + info['blocked'])
     if info.get('running'):
         items.append('代理仍在运行或异常退出；核对进程及产物，勿重复派发。')
+        for worker in info.get('live', []):
+            p = worker.get('progress')
+            if p:
+                items.append(f"{worker['role']}（{worker['model']}，PID {p['pid']}）最近记录 {p['at']}："
+                             f"{p['stage']}，已用 {p['elapsed_s']} 秒，连续 {p['idle_s']} 秒无事件，"
+                             f"调用工具 {p['tools']} 次。日志：commander/{worker['events']}")
     if info.get('paused'):
         items.append('已请求暂停，等待明确恢复。')
     if info.get('figures', {}).get('waiting'):
