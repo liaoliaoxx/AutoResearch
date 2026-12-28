@@ -4,10 +4,10 @@
 
 ## 如何执行
 
-1. 用 `status` 恢复最近一次选路、决策和复评。读 brief、交接、最近实验和失败记录。首评前先 `route`。旧课题无需迁移数据库。
-2. Codex 参考[完整教学输入](../examples/scope.json)，在课题目录生成 scope.json。先用原研究意图写 background，再写一个可否证的 question 和当前技术动作 detail。claim 是拟检验的结论，limit 写目前最多能说什么。不要用拟议结论覆盖实测边界。
+1. 用 `status` 恢复最近一次选路、决策和复评。读 brief、已有的课题 story.md、交接、最近实验和失败记录。按[主线选择协议](story.md)比较候选，scope 只评当前问题。重审时先保留原问题的反例，再考虑其他主线。首评前先 `route`。旧课题无需迁移数据库。
+2. 研究负责人（自主模式为 Codex，协作模式为 Gemini）参考[完整教学输入](../examples/scope.json)，在课题目录生成 scope.json。先用原研究意图写 background，再写一个可否证的 question 和当前技术动作 detail。claim 是拟检验的结论，limit 写目前最多能说什么。不要用拟议结论覆盖实测边界。
 3. 首次选路、每轮收尾、新证据改变判断时提交。续研、扩量、写作之前检查是否仍然有效。若已有同一次有效复评且证据未变，直接沿用。修改外部笔记、文献或未入账消融后由助手主动重评。
-4. 先 `scope` 再 `decide`。报告写入最近复评，完整历史在 `history` 和 progress.md 中。交接应写清最便宜的下一项检验、推翻条件和资源需求。日常用户只需用自然语言继续课题。
+4. 先 `scope`，已登记对标时更新 `readiness`，再 `decide`。报告写入最近复评，完整历史在 `history` 和 progress.md 中。交接应写清最便宜的下一项检验、推翻条件和资源需求。日常用户只需用自然语言继续课题。
 
 ```sh
 python3 ar.py exploration status

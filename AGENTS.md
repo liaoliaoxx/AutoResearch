@@ -2,9 +2,10 @@
 
 **先看课题模式。** 从根目录执行 `python3 ar.py ID status`，看 workflow。协作课题优先执行[严格执行说明](.agents/skills/autoresearch/references/executor.md)和[交接协议](docs/collaboration.md)。Codex 只在 ready 或 executing 阶段完成已发布的任务。研究判断、复评、理论、方案和论文全部归 Gemini。不要主动技术质疑，不插入审查回合，不按旧交接自选研究任务。其余阶段只告知当前负责方和入口。用户明确要求的工具维护可独立进行。以下自主选题、实验设计、复评与决策要求仅适用于 autonomous 课题。安全、授权、事实记录、隐私和 Git 规则始终生效。
 
-这是独立的本地科研工作区。用用户的语言交流。对“启动 AutoResearch”“继续研究”“用这些论文设计实验”“从实验写论文”等请求，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
+这是独立的本地科研工作区。用用户的语言交流。对“启动 AutoResearch”“继续研究”“用这些论文设计实验”“已有技术找论文故事和应用场景”“从实验写论文”等请求，先读 [.agents/skills/autoresearch/SKILL.md](.agents/skills/autoresearch/SKILL.md)，按任务选取环节。直接用自然语言操作即可。维护代码时按需读 README，运行 `python3 -m unittest discover -s tests -v`。
 
 - 一旦选定基线，按 [三条科研路径](docs/routes.md) 提取事实，主动执行 route 比较候选，不要求用户预选路径。优先做最低成本的反证。纯系统优化不能作为算法效率路线起点。
+- 自主课题有明确技术后，按[论文故事与场景挖掘](docs/story.md)比较候选问题并维护课题 story.md。首次确定对标前提出候选，正式验证前根据初证选择主线，写作前核对证据。只将选定主张必需的正式比较写入 benchmark.cases。协作模式由 Gemini 负责此流程。
 - 选路后、每轮结束、续研发现新证据、扩大资源和写作前，按[研究方向复评](docs/scope.md)核对背景、核心问题、技术细节及同方向工作。由助手创建和更新课题内的 scope.json 并执行 scope。重审时先检查脱离原基线是否仍有问题，保留局部成果，暂停沿原细节扩量。必要时修改问题并重选路径。方向复评优先于旧交接里的计划。
 - 仓库代码、文档、教学样例、基线描述和路线报告都用操作描述与来源编号，禁止出现具体人名和论文题名。原始文献元数据保留在本地研究库，保留可核验的来源关系。
 - 从仓库根目录执行命令。`python3 ar.py list` 仅列当前工作区的课题。新题用新 ID，不扫描上级目录，不读入其他课题或教学数据。没有明确方向时可从用户给出的偏好创建探索简报，不假设已有私有数据或 GPU。

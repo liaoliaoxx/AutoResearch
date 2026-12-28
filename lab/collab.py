@@ -3,7 +3,7 @@
 import json
 
 from . import benchmarks, readiness
-from .core import check, digest, write
+from .core import check, digest, story_lines, write
 
 # action -> allowed source phases, destination
 STEPS = {
@@ -25,7 +25,7 @@ PHASES = {
 }
 GUIDES = {
     "planner": {
-        "research_analysis": "核心问题、现有证据、相邻工作及三条路径",
+        "research_analysis": "核心问题、现有证据、相邻工作、三条路径、主线与场景取舍",
         "hypothesis": "假设、适用范围与可推翻的预测",
         "mathematical_derivation": "符号、假设与推导",
         "experiment_design": "数据、可见信息、协议、对照及停止条件",
@@ -39,7 +39,7 @@ GUIDES = {
         "reproduce": "工作目录、环境、命令、输入、种子及输出位置",
     },
     "review": {
-        "result_analysis": "证据解读、归因及局限",
+        "result_analysis": "证据解读、原预测与反例、归因及局限",
         "scope_review": "研究方向复评与范围变化",
         "research_decision": "决定、证据、理由及下一步",
         "next_plan": "下一轮问题、资源条件或结题计划",
@@ -319,6 +319,7 @@ def snapshot(s, state):
         lines += ["", "结题层次　" + readiness.RESULTS[info["result"]]]
     lines += ["", *readiness.lines(state["readiness"])]
     if info["mode"] == "collaborative":
+        lines += story_lines(s.dir, info)
         if (s.dir / "onboarding").is_dir():
             lines += ["", "首次接手请按编号读 [交接资料](onboarding/)。"]
         if (s.dir / "research_context.md").is_file():

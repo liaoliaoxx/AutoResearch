@@ -24,6 +24,14 @@
 - 任务中断时恢复 executing，不重复 take。先查 show、运行目录及任务状态。完整交付默认 complete。部分完成用 `--outcome partial`，无法执行用 `--outcome blocked`。先确认中断任务已停止，保留状态不明的原记录。执行结果统一交给 Gemini。补做用 next 开新轮。已完成的配对运行会重新审计，专用分析和非配对任务由报告列出输入、命令与文件。结果为负也可完整交付。
 - 结束或开下一轮都须有本次规划或交付后的 decide 和 review/research_decision.md。日常补证可用 `python3 ar.py trial decide 补证 '已观察的事实' '下一项验证'`。正式继续仍受[方向复评](scope.md)约束。交接流程不改变原研究证据要求。
 
+## 论文主线与场景的交接
+
+[故事与场景挖掘](story.md)由 Gemini 在 planning 和 review 内完成，无需增加一轮通知。已有课题沿用原阶段。课题根目录的 story.md 是长期研究笔记，按需创建，不放入冻结目录。
+
+- 规划时把候选取舍摘入 planner/research_analysis.md。首次对标前提出暂定问题。已有初证时先核对选择，首轮正式验证发布前明确主线与必要场景。把决定落实到假设、协议和任务单，不能要求执行方追踪动态笔记。
+- ready 或 executing 时 Codex 只执行已发布任务，不能根据 story.md 改动比较、追加 case 或承担选题判断。
+- 复评时对照原预测，记录支持和反驳证据。Gemini 在 review/research_decision.md 说明维持、修订或放弃的理由。若改变正式主张，保留原反例，更新方向与对标，按下文复评后再进入下一轮。写作前核对主线与证据。
+
 ## 实验阶段和结题层次
 
 所有新旧课题执行[同行对标和实证复评](quality.md)。Gemini 在 planning 或 review 登记 benchmark 和 readiness。其他阶段只读。自动状态和建议没有新增授权。

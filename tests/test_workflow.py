@@ -36,6 +36,20 @@ class Flow(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
         return r.stderr if fail else json.loads(r.stdout)
 
+    def test_story_note_is_optional_and_not_evidence(self):
+        study = self.home / "s"
+        note = study / "story.md"
+        progress = study / "progress.md"
+        before = self.cli("status")
+        self.assertFalse(note.exists())
+        self.assertIn("docs/story.md", progress.read_text())
+        self.assertNotIn("](story.md)", progress.read_text())
+        note.write_text("候选场景待验证")
+        self.assertEqual(self.cli("status"), before)
+        self.assertIn("](story.md)", progress.read_text())
+        self.assertNotIn("候选场景待验证", progress.read_text())
+        self.assertEqual(note.read_text(), "候选场景待验证")
+
     def test_resume_and_parent(self):
         self.assertEqual(self.cli("run", "examples/spikes.json")["gain"], 3.5)
         self.cli("decide", "补证", "构造反例", "重测", "--run", "spikes")

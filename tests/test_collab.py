@@ -43,6 +43,28 @@ class Handoff(unittest.TestCase):
         self.step("publish", "--pilot-reason", "先验证可行性")
         self.step("take")
 
+    def test_story_guidance_follows_research_owner(self):
+        note = self.study / "story.md"
+        status = self.study / "STATUS.md"
+        note.write_text("历史选择")
+        self.step("start")
+        self.assertIn("](story.md)", status.read_text())
+        self.assertIn("主线", (self.folder / "planner/research_analysis.md").read_text())
+        self.fill("planner/task.md", "仅执行已选的比较")
+        self.step("publish", "--pilot-reason", "先核实假设")
+        self.assertNotIn("story.md", status.read_text())
+        self.step("take")
+        self.assertNotIn("story.md", status.read_text())
+        self.fill("executor/execution_report.md")
+        self.fill("executor/reproduce.md")
+        self.step("deliver")
+        self.assertIn("](story.md)", status.read_text())
+        self.assertEqual(note.read_text(), "历史选择")
+        self.fill("review/research_decision.md")
+        self.cli("decide", "收窄", "缺数据", "归档")
+        self.step("finish", "--result", "resource")
+        self.assertNotIn("story.md", status.read_text())
+
     def test_handoff_and_next_round(self):
         self.cli("import", "examples/papers.jsonl")
         self.cli("card", "examples/card.json")

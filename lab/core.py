@@ -47,6 +47,22 @@ def write(path, text):
     os.replace(f.name, path)
 
 
+def story_lines(folder, workflow):
+    """Point research owners to their notes without treating them as evidence."""
+    if workflow["mode"] == "autonomous":
+        hint = "技术明确后比较候选，正式验证前选定主线，写作前核对证据。"
+    elif workflow["phase"] == "planning":
+        hint = "Gemini 规划时比较候选，论文级实验发布前明确主线，执行条件写入任务单。"
+    elif workflow["phase"] == "review":
+        hint = "Gemini 按原预测复评主线，记录反例与取舍，写作前核对证据。"
+    else:
+        return []
+    note = folder / "story.md"
+    if not note.is_symlink() and note.is_file():
+        hint += " [选择记录](story.md)"
+    return ["", "### 论文主线与应用场景", "", hint + " 参见仓库 `docs/story.md`。", ""]
+
+
 def records(path):
     with Path(path).open(encoding="utf-8-sig", newline="") as f:
         if Path(path).suffix.lower() == ".csv":
@@ -249,6 +265,8 @@ class Study:
                 d["next"],
                 "",
             ]
+        if status["workflow"]["mode"] == "autonomous":
+            lines[6:6] = story_lines(self.dir, status["workflow"])
         lines[6:6] = quality + scope.lines(review)
         if plan:
             lines[-2:-2] = ["## 最近选择的基线（选路时记录）", "", *routes.lines(plan)]

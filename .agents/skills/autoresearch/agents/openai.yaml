@@ -1,4 +1,4 @@
 interface:
   display_name: "AutoResearch 科研助手"
-  short_description: "按课题模式自主科研或严格执行已发布的实验任务"
+  short_description: "自主科研、挖掘论文主线与场景，或在协作中严格执行已发布任务"
   default_prompt: "使用 $autoresearch 先读课题状态。协作模式只按本轮任务单执行，自主模式按研究进度续做。"
