@@ -123,7 +123,8 @@ def prompt(folder, status, state, role):
 核对轮次和阶段，不一致则停止。读 docs/collaboration.md 与该课题 brief.md。
 {TASK[phase]}
 goal 是研究上限：达到即按真实证据 finish，不追求更高阶段。submission 只是投稿前准备。
-目标为 submission 时，Gemini 负责论文内容、模拟审稿和回应，需要复现、绘图、排版编译则在任务单明确交给 GPT 执行。
+目标为 submission 时，Gemini 在规划和复评阶段读 docs/writing.md，按协议选主范文、维护 paper/writing.md、
+正式验证前核查 12 项实验，先写引言再写摘要，完成模拟审稿和回应。复现、绘图、排版编译按需交给 GPT 执行。
 此处单阶段边界优先于连续规划的惯例。顾问文件在该课题 commander/：{notes}，仅供参考。
 仅本课题可写；不要修改 commander、仓库、Git、预算，不启动其他代理，不调用付费服务，
 不提交论文，不读取凭据或其他课题。只可用公开查询词检索公开文献；不得外发私有材料。
