@@ -201,7 +201,7 @@ class Handoff(unittest.TestCase):
         )
         self.assertIn("机制验证", (self.study / "STATUS.md").read_text())
 
-    def test_paper_handoff_and_retraction(self):
+    def prepare_paper(self):
         def sample(name):
             return json.loads((ROOT / "examples" / (name + ".json")).read_bytes())
 
@@ -256,6 +256,58 @@ class Handoff(unittest.TestCase):
         for key, answer in review["checks"].items():
             if key != "model":
                 answer.update(state="yes", runs=["spikes"], reason="测试")
+        return review, store
+
+    def test_paper_team(self):
+        review, store = self.prepare_paper()
+        folder = self.study / 'commander'
+        folder.mkdir()
+        state = dict(goal='submission', target='test', advisors=False, limit=20,
+                     history=[], paper_team=True)
+        (folder / 'state.json').write_text(json.dumps(state))
+        worker = self.home / 'pi'
+        worker.write_bytes((ROOT / 'tests/paper_worker.py').read_bytes())
+        worker.chmod(0o700)
+
+        def invoke(*args, short=False, fail=False):
+            env = dict(os.environ, AR_HOME=str(self.home), SHORT='1' if short else '',
+                       PATH=str(self.home) + os.pathsep + os.environ['PATH'])
+            p = subprocess.run([sys.executable, 'commander.py', 'resume', 's', *args],
+                               cwd=ROOT, text=True, capture_output=True, env=env, timeout=30)
+            self.assertEqual(p.returncode != 0, fail, p.stderr)
+            return p.stderr if fail else json.loads(p.stdout)
+
+        self.cli('readiness', store('review', review))
+        self.cli('decide', '投稿准备', '尝试跳过', '留存')
+        self.assertIn('独立全文评审', self.step('finish', '--result', 'submission', fail=True))
+        review.pop('review_file')
+        review.pop('response')
+        self.assertTrue(self.cli('readiness', store('review', review))['empirical'])
+        self.assertEqual(invoke('--advice-only')['next_agents'], ['director'])
+        invoke('--trust-tools', short=True, fail=True)
+        self.assertEqual(invoke()['next_agents'], ['cross_review'])
+        self.assertEqual(invoke('--advice-only')['agents_left'], 13)
+        result = invoke('--trust-tools', '--steps', '3')
+        self.assertEqual(result['next_agents'], ['finalizer'])
+        edition = self.study / result['edition']
+        self.assertIn('Point by point', (edition / 'response.md').read_text())
+        self.assertEqual((edition / 'review.md').read_text().count('RIVAL_OPINION'), 18)
+        original = (edition / 'paper.md').read_bytes()
+        (edition / 'paper.md').write_text('unreviewed')
+        self.assertIn('已交付文件变化', invoke(fail=True))
+        (edition / 'paper.md').write_bytes(original)
+        (self.study / 'claims.md').write_text('changed')
+        self.assertEqual(invoke()['next_agents'], ['director'])
+        (self.study / 'claims.md').write_text('PRIVATE_CLAIMS')
+        final = invoke('--trust-tools')
+        self.assertEqual(final['workflow']['result'], 'submission')
+        self.assertEqual(final['edition'], result['edition'])
+        self.assertTrue(self.cli('status')['readiness']['ready'])
+        (edition / 'response.md').write_text('changed after finish')
+        self.assertFalse(self.cli('status')['readiness']['ready'])
+
+    def test_paper_handoff_and_retraction(self):
+        review, store = self.prepare_paper()
         self.assertTrue(self.cli("readiness", store("review", review))["ready"])
         self.cli("decide", "投稿准备", "完成核对", "整理")
         self.assertEqual(

@@ -26,11 +26,31 @@ python3 commander.py report trial01
 |---|---|---|---|
 | planning | GPT 统筹，可选并行 Gemini 查重建议与理论顾问 | Gemini 规划、核实文献、登记对标、发布 | ready 或 finished |
 | ready / executing | 无 | GPT 领取或续做，按冻结任务实现、运行、复现、整理产物 | review |
-| review | GPT 统筹，可选并行 Gemini 证据评审与反方 | Gemini 复评、写作、登记决定 | 新一轮 planning 或 finished |
+| review | GPT 统筹，可选并行 Gemini 证据评审与反方 | Gemini 复评、登记决定 | 新一轮 planning、论文团队或 finished |
 
 GPT 指 `openai/gpt-6.3-astra`，Gemini 指 `google-ai-ultra/gemini-4-neon`。`--advisors` 在创建时选择，顾问共享同一批次但不共享回答。查重建议不是已查重，独立意见不能替代正式审稿记录。`next` 后不在同一进程继续规划。排版、编译、绘图与复现按需由负责人写入任务单，非固定产物。
 
 `--goal` 取 pilot、mechanism、empirical、submission（默认）。执行前若发布阶段超过目标则停派；研究是否达标仍按 [协作协议](collaboration.md) 和 [证据标准](quality.md) 判断。可提前停止；finished 不等于有论文，submission 不代表已提交或被录用。
+
+## 论文团队：不改变研究轮次的七批工作
+
+目标为 `submission`、阶段 `review` 且 `readiness.empirical=true` 时自动进入。研究复评员更新实证后留在 review，后续按下表派发。与普通的 6000 字符顾问摘要不同，论文团队要发出完整材料；即使无工具的论文角色也不在 `--advice-only` 授权内。`--trust-tools` 会让两个供应商处理稿件及分配的研究材料，请先确认可外发。独立进程不共享会话。手动模式和其他研究目标不自动启动此流程。
+
+| 批次 | 角色与模型 | 输入和交付 |
+|---|---|---|
+| 1 | director · Gemini | 核对证据，准备 `claims.md`、`paper/writing.md`、`paper/sources.md` 和 `report.md`。写作卡明确语言、模板、范文和主线。 |
+| 2 | style · Gemini / evidence · GPT | 并行准备结构建议与主张、图表、运行映射。 |
+| 3 | writer · Gemini | 统一主笔写完整 Markdown，含图注、表格、引用。 |
+| 4 | technical · Gemini / cross_review · GPT / numbers · GPT | 同一份初稿并行交给两位[九维审稿人](referee.md)和独立核数员。前两者只见稿件及评审要求，互不看意见。核数员另见 claims 和报告，不代替 audit。 |
+| 5 | revision · Gemini | 读原稿、两份评审及核数意见，统一修订，逐条回应，保留未解决风险。 |
+| 6 | typesetter · GPT | 只在本版目录排版，交付 `main.tex`；本地有可用编译器且输入安全才尝试编译。是否生成 PDF 查排版记录。 |
+| 7 | finalizer · Gemini | 核实主张、原始结果、版本和回应，按实补实验、重写、停止或通过现有投稿前检查。 |
+
+额外预留至少 10 个 Agent 名额和 7 批，例如累计已用 9 个可用 `python3 commander.py resume trial01 --trust-tools --steps 7 --max-agents 19`。第 2–5 批没有工具，按上下文计划传递材料；单文件超过 500000 字节或无工具提示超过 180000 字节时停止，不截断。评审只见文本，不等于核对图像或版式。标题格式与文件检查不能保证意见正确，必须人工或由负责人核实。
+
+`status` 的 `next_agents` 给出下一批；`edition` 指向 `paper/edition-编号/`。目录内 `draft.md` 是送审原稿，`review.md` 汇总两份评审与核数，`paper.md` 是修订稿，`response.md` 是回应，`main.tex` 是排版源码。单份意见及排版日志见 `commander/`。结题前要用本版 `review_file` 登记 readiness。登记后上述五份文件改动会使实证复核过期，不自动重启已结束课题。
+
+同轮、同材料的成功工作可以复用；失败只重派缺项。不要覆盖交付原件。更新写作卡或其他源材料触发新版本；需要新实验必须由研究负责人走 `next`。若只需改稿，负责人在写作卡记录修改要求，留在 review。对新数据或实质改动不能沿用旧稿的评审结论。没有自动投稿。
 
 ## 限额、暂停与故障
 

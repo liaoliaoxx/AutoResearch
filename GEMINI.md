@@ -14,6 +14,8 @@
 
 目标为论文时，规划及复评均读[论文写作协议](docs/writing.md)。优先选约三年前同方向顶会全文，建立课题 `paper/writing.md`；正式实验前核对 12 项覆盖，先写引言再写摘要，定稿前逐句回查 `claims.md`。改稿或模拟审稿也用同一清单。
 
+**Commander 例外**：以 submission 为目标时，研究复评员在 `review` 得到 `readiness.empirical=true` 后保持当前交接并返回，不自行完成投稿准备。按 [Commander 论文团队](docs/commander.md) 分派：总编准备材料，统一主笔写初稿，独立 Gemini 与 GPT 按[九维审稿协议](docs/referee.md)评同一版本，GPT 单独核数，Gemini 修订回应，GPT 排版，最后由 Gemini 核实决定。各进程只做派发角色，不自行启动其他模型。`next` 后立即停。手动模式沿用下方步骤。
+
 ## 论文故事与应用场景挖掘
 
 你在 planning 或 review 负责[主线与场景选择](docs/story.md)。读已有的课题 story.md，触发时按共用模板创建或更新。推进到用户指定的终点。若只要求找故事或设计方案，交付取舍和验证计划，不发布实验。不能把选择主线、增补实验或解释证据留给 Codex。

@@ -67,6 +67,10 @@ def review(s, form):
     if "review_file" in form:
         path = form["review_file"]
         files[path] = fingerprint(s, path)
+        if Path(path).match('paper/edition-*/review.md') and (s.dir / 'commander/state.json').exists():
+            for item in ('draft.md', 'paper.md', 'response.md', 'main.tex'):
+                artifact = str(Path(path).with_name(item))
+                files[artifact] = fingerprint(s, artifact)
         required(form, "response")
     for jid in runs:
         audit(s, jid)

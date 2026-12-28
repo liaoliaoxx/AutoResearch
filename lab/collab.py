@@ -2,7 +2,7 @@
 
 import json
 
-from . import benchmarks, readiness
+from . import benchmarks, paper_team, readiness
 from .core import check, digest, story_lines, write
 
 # action -> allowed source phases, destination
@@ -262,6 +262,7 @@ def transition(s, args):
             check(info.get("outcome") not in ("partial", "blocked"), "本轮未完整交付")
         state = readiness.require(s, args.result)
         if args.result == "submission":
+            paper_team.check_submission(s, info)
             check(
                 s.events("decision")[-1]["choice"] == "投稿准备", "请先登记 decide 投稿准备"
             )

@@ -26,6 +26,10 @@
 - 任务中断时恢复 executing，不重复 take。先查 show、运行目录及任务状态。完整交付默认 complete。部分完成用 `--outcome partial`，无法执行用 `--outcome blocked`。先确认中断任务已停止，保留状态不明的原记录。执行结果统一交给 Gemini。补做用 next 开新轮。已完成的配对运行会重新审计，专用分析和非配对任务由报告列出输入、命令与文件。结果为负也可完整交付。
 - 结束或开下一轮都须有本次规划或交付后的 decide 和 review/research_decision.md。日常补证可用 `python3 ar.py trial decide 补证 '已观察的事实' '下一项验证'`。正式继续仍受[方向复评](scope.md)约束。交接流程不改变原研究证据要求。
 
+## Commander 论文团队的权限边界
+
+仅 `submission` 目标在 `review` 且 `readiness.empirical` 成立后，允许 [Commander](commander.md) 另派独立 GPT 角色做证据整理、全文交叉评审、逐项核数和排版。前三者无工具，排版仅限本版目录，不修改科学内容。实验执行员权限不变。独立评审不执行交接或决定；Gemini 负责研究判断、统一写作、回应和最终验收。此流程不改变手动协作规则。
+
 ## 论文主线与场景的交接
 
 [故事与场景挖掘](story.md)由 Gemini 在 planning 和 review 内完成，无需增加一轮通知。已有课题沿用原阶段。课题根目录的 story.md 是长期研究笔记，按需创建，不放入冻结目录。

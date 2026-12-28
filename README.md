@@ -47,6 +47,8 @@ python3 commander.py resume trial01 --advice-only
 
 `--trust-tools` 才允许自动规划、执行与复评；它授予子进程**非沙箱的本机命令和读写权限**，请先读授权说明。与下方手动模式二选一，不要并发操作同一课题。
 
+以 `--goal submission` 运行 Commander 时，论文级实证通过后自动进入[论文团队流程](docs/commander.md)：Gemini 统一主笔，Gemini 技术评审和 GPT 交叉评审分别按[九维提示词](docs/referee.md)读完整初稿，GPT 独立核数，Gemini 修订回应，GPT 排版，再由 Gemini 决定能否结题。需额外预留 7 批、10 个启动名额；不依赖 `--advisors`。只有 `--trust-tools` 可进入此流程。
+
 ## Gemini CLI 与 Codex 协作
 
 在两个客户端中打开同一个仓库根目录。对 Gemini CLI 说「按 GEMINI.md 为课题 trial 开启协作，规划并发布第一轮任务」，附研究方向与资源要求。已有课题说明从第几轮开始。启动后只需轮流通知当前负责方。

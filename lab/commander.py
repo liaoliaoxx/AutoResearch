@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import closing, contextmanager
 
-from . import pi_runner
+from . import paper_team, pi_runner
 from .core import HOME, ROOT, Study, check, encode, now, slug, write
 
 # Frozen assignments are never amended by the coordinator or advisors.
@@ -22,7 +22,7 @@ TASK = {
     'planning': '按 GEMINI.md 及 docs/quality.md 规划。核对顾问建议，完成文献核实、路线、对标及任务单。publish 后立即停；也可如实 finish。',
     'ready': '按 AGENTS.md、.agents/skills/autoresearch/references/executor.md 先 take 再执行，deliver 后停。',
     'executing': '按 AGENTS.md、.agents/skills/autoresearch/references/executor.md 续做，不重复 take。先核对已有任务、运行与进程，状态不明则停止，不重复实验。deliver 后停。',
-    'review': '按 GEMINI.md 复评，核实顾问意见、原始证据、scope、readiness，登记决定。next 后立即停，下一轮另派规划。或如实 finish。投稿准备前逐条核对主张，完成 paper/ 论文、模拟审稿和回应。',
+    'review': '按 GEMINI.md 复评，核实顾问意见、原始证据、scope、readiness，登记决定。next 后立即停，下一轮另派规划。或如实 finish。目标 submission 且本轮 readiness.empirical 为 true 时，留在 review 立即停，不自行投稿准备或结题，由 Commander 接手论文团队。',
 }
 NEXT = {'planning': {'ready', 'finished'}, 'ready': {'review'},
         'executing': {'review'}, 'review': {'planning', 'finished'}}
@@ -67,7 +67,7 @@ def create(args):
     folder = base / 'commander'
     folder.mkdir(mode=0o700)
     save(folder, dict(target=args.target, goal=args.goal, advisors=args.advisors,
-                      limit=args.max_agents, history=[]))
+                      limit=args.max_agents, history=[], paper_team=args.goal == 'submission'))
 
 
 def batches(flow, advisors):
@@ -83,14 +83,17 @@ def batches(flow, advisors):
     return [team, ['planner' if phase == 'planning' else 'lead']]
 
 
-def pending(flow, state):
+def pending(folder, status, state):
+    flow = status['workflow']
+    if paper_team.active(status, state):
+        return paper_team.plan(folder.parent, state, flow['seq'])
     done = {e['role'] for e in state['history'] if e['seq'] == flow['seq']
             and e['role'] in ADVICE and e['status'] == 'ok'}
     for batch in batches(flow, state['advisors']):
         roles = [r for r in batch if r not in done]
         if roles:
-            return roles
-    return []
+            return roles, {}, None
+    return [], {}, None
 
 
 def excerpt(base, item):
@@ -124,7 +127,7 @@ def prompt(folder, status, state, role):
 {TASK[phase]}
 goal 是研究上限：达到即按真实证据 finish，不追求更高阶段。submission 只是投稿前准备。
 目标为 submission 时，Gemini 在规划和复评阶段读 docs/writing.md，按协议选主范文、维护 paper/writing.md、
-正式验证前核查 12 项实验，先写引言再写摘要，完成模拟审稿和回应。复现、绘图、排版编译按需交给 GPT 执行。
+正式验证前核查 12 项实验。复现、绘图按需交给 GPT 执行。全文与模拟审稿另由论文团队完成。
 此处单阶段边界优先于连续规划的惯例。顾问文件在该课题 commander/：{notes}，仅供参考。
 仅本课题可写；不要修改 commander、仓库、Git、预算，不启动其他代理，不调用付费服务，
 不提交论文，不读取凭据或其他课题。只可用公开查询词检索公开文献；不得外发私有材料。
@@ -132,24 +135,34 @@ goal 是研究上限：达到即按真实证据 finish，不追求更高阶段�
 不为达到目标伪造证据。最后只输出交接摘要和证据路径。状态：{encode(context)}'''
 
 
-def dispatch(folder, state, status, roles, timeout):
+def dispatch(folder, state, status, roles, timeout, done, key):
     seq = status['workflow']['seq']
     jobs = []
     for role in roles:
-        model = pi_runner.GPT if role in ('commander', 'executor') else pi_runner.GEMINI
-        text = prompt(folder, status, state, role)
+        use_gpt = role in ('commander', 'executor') or role in paper_team.GPT
+        model = pi_runner.GPT if use_gpt else pi_runner.GEMINI
+        if role in paper_team.ROLES or role == 'finalizer':
+            text = paper_team.prompt(folder.parent, state, status['workflow'], role, done)
+        else:
+            text = prompt(folder, status, state, role)
         entry = dict(seq=seq, role=role, model=model, started=now(), status='running',
                      file=f"{len(state['history']) + 1:04d}-{role}.md")
+        if role in paper_team.ROLES:
+            entry['input'] = key
+        entry['tools'] = role in paper_team.TOOLS or role in ('planner', 'lead', 'executor', 'finalizer')
         state['history'].append(entry)
         jobs.append((entry, text))
     save(folder, state)  # Reserve every launch before starting any processes.
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        futures = {pool.submit(pi_runner.invoke, e['model'], text, e['role'] not in ADVICE,
+        futures = {pool.submit(pi_runner.invoke, e['model'], text, e['tools'],
                                timeout): e for e, text in jobs}
         for future in as_completed(futures):
             e = futures[future]
             try:
-                write(folder / e['file'], future.result() + '\n')
+                text = future.result() + '\n'
+                write(folder / e['file'], text)
+                if e['role'] in paper_team.ROLES:
+                    paper_team.record(folder.parent, e, text, done)
                 e['status'] = 'ok'
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
                 e.update(status='failed', error=str(exc))
@@ -168,6 +181,8 @@ def run(args, folder):
         if args.max_agents is not None:
             check(args.max_agents >= len(state['history']), '累计上限低于已派发次数')
             state['limit'] = args.max_agents
+        if args.trust_tools and state['goal'] == 'submission':
+            state['paper_team'] = True
         save(folder, state)
         pause = folder / 'pause'
         if args.action == 'resume':
@@ -177,7 +192,7 @@ def run(args, folder):
                 break
             status = snapshot(args.id)
             flow = status['workflow']
-            roles = pending(flow, state)
+            roles, done, key = pending(folder, status, state)
             if not roles or len(state['history']) + len(roles) > state['limit']:
                 break
             if args.advice_only and roles[0] not in ADVICE:
@@ -187,13 +202,17 @@ def run(args, folder):
                 check(stages[flow['stage']] <= stages[state['goal']], '任务超过目标阶段，停止')
             print(f"第 {flow['round']} 轮 {flow['phase']} → {', '.join(roles)}",
                   file=sys.stderr, flush=True)
-            dispatch(folder, state, status, roles, args.timeout)
-            after = snapshot(args.id)['workflow']
-            if roles[0] in ADVICE:
-                check(after == flow, '顾问阶段账本发生变化，停止')
+            dispatch(folder, state, status, roles, args.timeout, done, key)
+            updated = snapshot(args.id)
+            after = updated['workflow']
+            if roles[0] in ADVICE or roles[0] in paper_team.ROLES:
+                check(after == flow, '顾问或论文阶段账本发生变化，停止')
             else:
                 expected = flow['round'] + int(after.get('phase') == 'planning')
                 valid = after.get('phase') in NEXT[flow['phase']] and after['round'] == expected
+                if after == flow and paper_team.active(updated, state):
+                    valid = roles == ['lead'] or (roles == ['finalizer'] and
+                            pending(folder, updated, state)[0] == ['director'])
                 state['history'][-1]['handoff'] = valid
                 save(folder, state)
                 check(valid, '未完成预期交接，检查 report 与代理摘要后再恢复')
@@ -203,12 +222,19 @@ def summary(name, folder, detailed):
     state = load(folder)
     status = snapshot(name)
     flow = status['workflow']
-    roles = pending(flow, state)
+    roles, done, _ = pending(folder, status, state)
     left = state['limit'] - len(state['history'])
     result = dict(project=name, workflow=flow, target=state['target'], goal=state['goal'],
                   paused=(folder / 'pause').exists(), remaining=status['remaining'],
                   agents_left=left, next_agents=roles, insufficient=left < len(roles),
                   logs=str(folder), last=state['history'][-1] if state['history'] else None)
+    if 'revision' in done:
+        result['edition'] = paper_team.edition(done['revision'])
+    elif flow.get('result') == 'submission':
+        for entry in reversed(state['history']):
+            if entry['role'] == 'revision' and entry['status'] == 'ok':
+                result['edition'] = paper_team.edition(entry)
+                break
     if detailed:
         result.update(history=state['history'], readiness=status['readiness'])
     return result
