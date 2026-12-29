@@ -312,6 +312,10 @@ def verify(study, jid):
     job = study.job(slug(jid))
     check(job and job["state"] == "ok" and job["kind"] == "runs", "引用的实验未成功完成")
     folder = study.dir / "runs" / jid
+    check(not folder.parent.is_symlink() and not folder.is_symlink()
+          and all(not (folder / name).is_symlink() for name in
+          ('protocol.json', 'probe.py', 'input.jsonl', 'pairs.jsonl', 'summary.json', 'comparison.svg')),
+          f'{jid} 运行快照不能是链接')
     meta = json.loads(job["data"])
     check(hashes(folder) == meta["hashes"], f"{jid} 文件已改变，停止引用")
     summary = meta["summary"]
@@ -333,8 +337,9 @@ def audit(study, jid):
     return protocol, summary
 
 
-def report(study):
-    state = study.status()
+def report_material(study, state):
+    """Render the report and retain its audited measurements without writing files."""
+    audited = {}
     lines = [
         "# " + study.config["topic"],
         "",
@@ -386,6 +391,8 @@ def report(study):
             continue
         p, s = audit(study, jid)
         meta = json.loads(study.job(jid)["data"])
+        check(p['id'] == jid, f'{jid} 运行编号与协议不一致')
+        audited[jid] = (p, s, meta)
         selected = meta.get("route", "旧版未记录")
         completed += 1
         lo, hi = s["interval"]
@@ -455,6 +462,11 @@ def report(study):
         lines += [
             f"- **{item['choice']}**{suffix}　{item['reason']}。下一步，{item['next']}。"
         ]
+    return "\n".join(lines) + "\n", audited
+
+
+def report(study):
+    text, _ = report_material(study, study.status())
     path = study.dir / "report.md"
-    write(path, "\n".join(lines) + "\n")
+    write(path, text)
     return str(path)

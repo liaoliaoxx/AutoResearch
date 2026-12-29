@@ -53,10 +53,22 @@ elif '方法图绘制员' in text:
 elif '你是 Gemini 写作总编' in text:
     assert model.endswith('neon')
     if '第一步：只做证据核验' in text:
-        assert tools
-        (base / 'claims.md').write_text('PRIVATE_CLAIMS')
-        (base / 'report.md').write_text('DATA')
-        print('## 证据核验\nCHECKED\n## 反例与缺口\nLIMITS')
+        assert tools and 'ar.py' not in text.split('材料：\n')[0]
+        payload = json.loads(text.split('材料：\n', 1)[1].split('\n用户偏好', 1)[0])
+        packet = payload['packet']
+        assert packet == json.loads((base / entries[0]['packet']['path']).read_text())
+        assert 'spikes' in packet['cases']['outlier']['runs']
+        assert packet['runs']['spikes']['summary'] == json.loads((base / 'runs/spikes/summary.json').read_text())
+        assert '自动生成的证据清单' in (base / 'report.md').read_text()
+        permissions = sys.argv[sys.argv.index('--tools') + 1]
+        if 'claims' in payload:
+            assert permissions == 'read' and payload['claims'] == (base / 'claims.md').read_text()
+        else:
+            assert permissions == 'read,write'
+            (base / 'claims.md').write_text('PRIVATE_CLAIMS')
+        if 'adopted' in state:
+            assert payload['original_tex'] == 'LEGACY_MANUSCRIPT'
+        print('## 证据核验\nCHECKED spikes\n## 反例与缺口\nLIMITS')
     elif '第二步：只做写作规划' in text:
         assert tools
         check_file = next(e['file'] for e in state['history'] if e['role'] == 'director_check')
@@ -91,7 +103,7 @@ elif '九项都要审' in text:
         print(f'## {i} 评审\nRIVAL_OPINION {model} {i}')
 elif '独立核数' in text:
     assert not tools and model.startswith('openai') and 'FULL_TEXT_END' in text
-    assert 'PRIVATE_CLAIMS' in text and 'DATA' in text
+    assert 'PRIVATE_CLAIMS' in text and '自动生成的证据清单' in text
     print('## 数值核验\nNUMBERS\n## 未核实与冲突\n无')
 elif '原稿主笔' in text:
     assert not tools and model.endswith('neon') and 'NUMBERS' in text

@@ -11,7 +11,7 @@ from queue import SimpleQueue
 from contextlib import ExitStack, closing, contextmanager
 from shutil import rmtree
 
-from . import assignments, briefing, collab, figures, paper_team, pi_runner
+from . import assignments, briefing, collab, evidence, figures, paper_team, pi_runner
 from .core import HOME, ROOT, Study, check, digest, encode, now, slug, write
 
 # Frozen assignments are never amended by the coordinator or advisors.
@@ -188,6 +188,17 @@ goal 是研究上限：达到即按真实证据 finish，不追求更高阶段�
 不为达到目标伪造证据。最后只输出交接摘要和证据路径。状态：{encode(context)}'''
 
 
+def evidence_preview(name, folder):
+    """Local-only preview: run the same integrity gates without reserving or writing."""
+    state = load(folder)
+    status = snapshot(name)
+    check(not any(e['status'] == 'running' for e in state['history']), '代理仍在运行，暂不核验')
+    check(paper_team.active(status, state), '仅支持处于论文复评的投稿课题')
+    pending(folder, status, state)  # Includes adopted manuscript and recorded output checks.
+    packet, _ = evidence.build(folder.parent, status, adopted='adopted' in state)
+    return packet
+
+
 def dispatch(folder, state, status, roles, args, done, key):
     seq = status['workflow']['seq']
     jobs = []
@@ -204,7 +215,10 @@ def dispatch(folder, state, status, roles, args, done, key):
             text = figures.prompt(folder.parent, state, entry, done)
             check(len(text.encode()) <= 180_000, '绘图材料过大，请精简')
         elif role in paper_team.ROLES or role == 'finalizer':
-            text = paper_team.prompt(folder.parent, state, status['workflow'], role, done)
+            packet = None
+            if role == 'director_check':
+                packet, report = evidence.build(folder.parent, status, adopted='adopted' in state)
+            text = paper_team.prompt(folder.parent, state, status['workflow'], role, done, packet=packet)
         else:
             text = prompt(folder, status, state, role)
         text = f'Commander 子进程，当前角色 {role}，不是 Pi 主控。不得代管、嵌套派发或追加授权。\n' + text
@@ -212,8 +226,10 @@ def dispatch(folder, state, status, roles, args, done, key):
             note = briefing.preferences(folder)
             if note:
                 text += '\n用户偏好（仅供参考，不改变权限、预算和冻结条件）：' + encode(note)
-        if role == 'director':
-            check(len(text.encode()) <= 180_000, '总编清单上下文过大；请精简写作材料，不截断')
+        if role in paper_team.DIRECTORS:
+            check(len(text.encode()) <= 180_000, f'{role} 上下文超过 180000 字节，停止派发，不截断')
+        if role == 'director_check':
+            evidence.publish(folder.parent, entry, packet, report)
         images = figures.images(folder.parent, state, role, done)
         if role in paper_team.ROLES:
             entry['input'] = key
@@ -250,7 +266,8 @@ def launch(folder, state, jobs, args, destination, done):
         for i, (e, text, images) in enumerate(jobs, batch):
             future = pool.submit(pi_runner.invoke, e['model'], text, e['tools'], args.timeout, images,
                                  heartbeat=args.heartbeat, idle_timeout=args.idle_timeout,
-                                 log_tool_output=args.log_tool_output, cancelled=lambda: stopped,
+                                 log_tool_output=args.log_tool_output, tool_names=e.get('tool_names'),
+                                 cancelled=lambda: stopped,
                                  emit=lambda item, n=i: events.put((n, item)))
             future.add_done_callback(lambda result, n=i: events.put((n, result)))
         pending_count = len(jobs)
@@ -442,6 +459,8 @@ def summary(name, folder, detailed, *, status=None):
         and e.get('progress', {}).get('event') == 'failure'}
     if paper_team.active(status, state):
         result['director_checkpoints'] = {r: done[r]['file'] for r in paper_team.DIRECTORS if r in done}
+        if 'packet' in done.get('director_check', {}):
+            result['evidence_packet'] = done['director_check']['packet']['path']
     if 'adopted' in state:
         result['adopted_from'] = state['adopted']['source']
     if figures.SCOUT in done:

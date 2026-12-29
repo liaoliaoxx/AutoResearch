@@ -294,7 +294,7 @@ Pi 启动次数不是费用、Token 或底层请求次数上限。实验 API 为
 
 | 阶段 | 团队做什么 | 你检查什么 |
 |---|---|---|
-| 写作准备 | Gemini 分三批核对证据、整理写作卡、逐节列修改清单。`status.director_checkpoints` 显示各步可复用交付 | 论文究竟要证明哪一件事？修改的验收条件是什么？ |
+| 写作准备 | Python 先重算配对结果并整理[证据包](commander.md#第一步的本地证据包)，Gemini 分三批核对证据、整理写作卡、逐节列修改清单。`status.director_checkpoints` 显示各步可复用交付 | 论文究竟要证明哪一件事？修改的验收条件是什么？ |
 | 收集参考图 | Gemini 收集 10 张相似框架的顶会原图，附来源、页码、图号和借鉴理由 | **由你选 1–2 张，第一张为主参考。** |
 | 图示设计 | Gemini 明确模块、符号、连线和图注，GPT 创作可编辑 SVG 与高清 PNG | 有没有画错方向、漏掉条件或新增不存在的机制？ |
 | 全文写作 | Gemini 统一主笔，先写引言再压缩英文摘要，逐条核对主张 | 标题、摘要、主表和结论范围是否一致？ |
@@ -356,7 +356,7 @@ Gemini 与 GPT，并使用本机工具。继续最多 7 批，每个进程限时
 | 研究问题、长期主线和主张 | `brief.md`、`story.md`、`claims.md` |
 | 真实进度与预算 | `study.sqlite`，优先用 `brief`、`status`、`report` 查询，不手改数据库 |
 | 每轮计划、执行交付与决定 | `rounds/round_编号/planner/`、`executor/`、`review/` |
-| 实验原件与汇总 | `runs/运行ID/`、`report.md` |
+| 实验原件与汇总 | `runs/运行ID/`、`report.md`；第一阶段核验材料为 `commander/编号-evidence.json`，可用 `python3 commander.py evidence agent01` 本地只读预览 |
 | 调度记录与跨会话索引 | `commander/state.json`、`context.md`、`milestones.md`、`pending_questions.md`、`user_preferences.md` |
 | [实时进度与无活动检测](commander.md#实时进度与无活动检测) | `status` 的 `live`、`commander/编号.events.jsonl`，默认每 30 秒心跳；失败时查 `diagnostics` 的错误类别和内部重试次数 |
 | 单独咨询的请求与回答 | `tasks/编号-角色/` |

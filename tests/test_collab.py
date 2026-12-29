@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -202,7 +203,7 @@ class Handoff(unittest.TestCase):
         )
         self.assertIn("机制验证", (self.study / "STATUS.md").read_text())
 
-    def prepare_paper(self):
+    def prepare_paper(self, *, repeat=False):
         def sample(name):
             return json.loads((ROOT / "examples" / (name + ".json")).read_bytes())
 
@@ -241,6 +242,9 @@ class Handoff(unittest.TestCase):
             data=str(ROOT / "examples" / p["data"]),
         )
         self.cli("run", store("probe", p))
+        if repeat:
+            self.cli('run', store('repeat', dict(p, id='second', seed=p['seed'] + 1)))
+            form['runs']['second'] = form['runs']['spikes']
         self.fill("executor/execution_report.md")
         self.fill("executor/reproduce.md")
         self.step("deliver")
@@ -256,7 +260,7 @@ class Handoff(unittest.TestCase):
         (self.study / "review.md").write_text("已检查")
         for key, answer in review["checks"].items():
             if key != "model":
-                answer.update(state="yes", runs=["spikes"], reason="测试")
+                answer.update(state="yes", runs=list(form['runs']), reason="测试")
         return review, store
 
     def commander_cli(self):
@@ -328,6 +332,62 @@ class Handoff(unittest.TestCase):
         self.assertIn('已变化', self.step('finish', '--result', 'stopped', number=7, fail=True))
         source.write_bytes(original)
         self.assertEqual(self.step('finish', '--result', 'stopped', number=7)['phase'], 'finished')
+
+    def test_evidence_packet_is_local_complete_and_bound_to_checkpoint(self):
+        review, store = self.prepare_paper(repeat=True)
+        self.assertTrue(self.cli('readiness', store('review', review))['empirical'])
+        folder = self.study / 'commander'
+        folder.mkdir()
+        state = folder / 'state.json'
+        state.write_text(json.dumps(dict(goal='submission', target='test', advisors=False,
+                                         limit=2, history=[], paper_team=True)))
+        invoke = self.commander_cli()
+        db = sqlite3.connect(self.study / 'study.sqlite')
+        self.addCleanup(db.close)
+        with db:
+            db.execute("INSERT INTO jobs VALUES('bad', 'runs', 'failed', ?)",
+                       (json.dumps({'error': 'PRIVATE_ERROR'}),))
+            db.execute("INSERT INTO jobs VALUES('unrelated', 'calls', 'ok', '{}')")
+        report = self.study / 'report.md'
+        report.write_text('OLD REPORT')
+        claims = self.study / 'claims.md'
+        claims.write_text('PRIVATE_CLAIMS')
+        before = state.read_bytes()
+        packet = invoke(action='evidence')
+        self.assertEqual(packet, invoke(action='evidence'))
+        self.assertEqual(packet['cases']['outlier']['runs'], ['second', 'spikes'])
+        self.assertEqual(packet['runs']['bad'], {'state': 'failed', 'path': 'runs/bad/'})
+        self.assertNotIn('unrelated', packet['runs'])
+        self.assertNotIn('PRIVATE_ERROR', str(packet))
+        self.assertNotIn('PRIVATE_CLAIMS', str(packet))
+        self.assertNotIn('script', packet['runs']['second']['protocol'])
+        self.assertEqual(packet['runs']['second']['current_case'], 'outlier')
+        self.assertEqual(packet['runs']['second']['summary'],
+                         json.loads((self.study / 'runs/second/summary.json').read_text()))
+        self.assertEqual(before, state.read_bytes())
+        self.assertEqual(report.read_text(), 'OLD REPORT')
+        self.assertFalse(list(folder.glob('*-evidence.json')))
+        self.assertIsNone(invoke('--advice-only')['last'])
+        pairs = self.study / 'runs/second/pairs.jsonl'
+        backup = self.home / 'outside.jsonl'
+        pairs.rename(backup)
+        pairs.symlink_to(backup)
+        invoke(action='evidence', fail=True)
+        pairs.unlink()
+        backup.rename(pairs)
+        claims.write_text('x' * 180_000)
+        self.assertIn('180000', invoke('--trust-tools', fail=True))
+        self.assertFalse(invoke()['last'])
+        self.assertEqual(report.read_text(), 'OLD REPORT')
+        claims.write_text('PRIVATE_CLAIMS')
+        result = invoke('--trust-tools', '--steps', '1')
+        self.assertEqual(result['last']['tool_names'], 'read')
+        self.assertEqual(result['evidence_packet'], result['last']['packet']['path'])
+        path = self.study / result['evidence_packet']
+        self.assertEqual(json.loads(path.read_text()), packet)
+        self.assertEqual(result['agents_left'], 1)
+        path.write_text('changed')
+        self.assertIn('已交付文件变化', invoke(fail=True))
 
     def test_director_checkpoint_resume_and_legacy(self):
         review, store = self.prepare_paper()

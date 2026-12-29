@@ -201,11 +201,11 @@ def stream(proc, prompt, activity, timeout, heartbeat, idle_timeout, cancelled):
 
 
 def invoke(model, prompt, tools, timeout, images=(), *, heartbeat=30, idle_timeout=None,
-           emit=lambda event: None, cancelled=lambda: False, log_tool_output=False):
+           emit=lambda event: None, cancelled=lambda: False, log_tool_output=False, tool_names=None):
     cmd = ['pi', '-p', '--mode', 'json', '--no-session', '--no-extensions', '--no-mcp',
            '--no-context-files', '--no-skills', '--no-prompt-templates', '--no-approve',
            '--model', model, '--thinking', 'high']
-    cmd += ['--tools', 'read,write,edit,bash'] if tools else ['--no-tools']
+    cmd += ['--tools', tool_names or 'read,write,edit,bash'] if tools else ['--no-tools']
     cmd.extend('@' + str(path) for path in images)
     env = {**os.environ, 'AR_HOME': str(HOME), 'AR_COMMANDER_CHILD': '1'}
     # The separate guard survives even SIGKILL of Commander. Research stays on stdin.

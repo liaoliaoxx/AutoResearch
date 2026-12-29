@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description='AutoResearch Commander · 前台调度')
     commands = parser.add_subparsers(dest='action', required=True)
     for action in ('start', 'adopt', 'resume', 'pause', 'status', 'report', 'select-figures',
-                   'brief', 'task', 'preferences', 'recover'):
+                   'brief', 'evidence', 'task', 'preferences', 'recover'):
         p = commands.add_parser(action)
         p.add_argument('id')
         if action in ('start', 'resume', 'task'):
@@ -91,6 +91,10 @@ def main():
         print(commander.brief(args.id, folder, args.save))
         return
     check(folder.is_dir(), '请指定由 Commander 建立或接管的课题')
+    if args.action == 'evidence':
+        print(json.dumps(commander.evidence_preview(args.id, folder), ensure_ascii=False,
+                         sort_keys=True, allow_nan=False))
+        return
     if args.action == 'task':
         print(json.dumps(commander.task(args, folder), ensure_ascii=False, indent=2))
         return
