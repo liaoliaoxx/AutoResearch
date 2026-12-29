@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lab import figures
+from lab import figures, paper_team
 from lab.core import ROOT
 
 
@@ -278,7 +278,7 @@ class Handoff(unittest.TestCase):
         invoke = self.commander_cli()
 
         def adopt(fail=False):
-            return invoke('--target', 'test', '--max-agents', '4', action='adopt', fail=fail)
+            return invoke('--target', 'test', '--max-agents', '6', action='adopt', fail=fail)
 
         self.assertIn('empirical', adopt(fail=True))
         review, store = self.prepare_paper()
@@ -308,13 +308,13 @@ class Handoff(unittest.TestCase):
         self.assertEqual(result['adopted_from'], before)
         self.assertEqual(result['workflow']['round'], 7)
         self.assertEqual(result['workflow']['phase'], 'review')
-        self.assertEqual(result['next_agents'], ['director'])
+        self.assertEqual(result['next_agents'], ['director_check'])
         self.assertIsNone(result['last'])
         self.assertFalse((dest / 'executor').exists())
         self.assertEqual((folder / 'original/main.tex').read_bytes(), manuscript.read_bytes())
         self.assertIn('已有 Commander', adopt(fail=True))
         self.assertIsNone(invoke('--advice-only')['last'])
-        waiting = invoke('--trust-tools', '--steps', '2')
+        waiting = invoke('--trust-tools', '--steps', '4')
         self.assertTrue(waiting['figures']['waiting'])
         self.assertEqual(waiting['agents_left'], 0)
         self.assertEqual(self.cli('status')['jobs'], status['jobs'])
@@ -328,6 +328,52 @@ class Handoff(unittest.TestCase):
         self.assertIn('已变化', self.step('finish', '--result', 'stopped', number=7, fail=True))
         source.write_bytes(original)
         self.assertEqual(self.step('finish', '--result', 'stopped', number=7)['phase'], 'finished')
+
+    def test_director_checkpoint_resume_and_legacy(self):
+        review, store = self.prepare_paper()
+        review.pop('review_file')
+        review.pop('response')
+        self.assertTrue(self.cli('readiness', store('review', review))['empirical'])
+        folder = self.study / 'commander'
+        folder.mkdir()
+        path = folder / 'state.json'
+        state = dict(goal='submission', target='test', advisors=False, limit=5,
+                     history=[], paper_team=True)
+        path.write_text(json.dumps(state))
+        invoke = self.commander_cli()
+        first = invoke('--trust-tools', '--steps', '1')
+        self.assertEqual(first['next_agents'], ['director_plan'])
+        model_file = folder / first['director_checkpoints']['director_check']
+        saved = model_file.read_bytes()
+        invoke('--trust-tools', short=True, fail=True)
+        (self.study / 'paper/writing.md').write_text('')  # incomplete output from the failed step
+        self.assertEqual(invoke()['director_checkpoints'], first['director_checkpoints'])
+        self.assertEqual(invoke()['next_agents'], ['director_plan'])
+        second = invoke('--trust-tools', '--steps', '1')
+        self.assertEqual(second['next_agents'], ['director'])
+        self.assertEqual(invoke('--advice-only')['last'], second['last'])
+        invoke('--trust-tools', short=True, fail=True)
+        self.assertEqual(invoke()['director_checkpoints'], second['director_checkpoints'])
+        model_file.write_text('tampered')
+        self.assertIn('已交付文件变化', invoke(fail=True))
+        model_file.write_bytes(saved)
+        final = invoke('--trust-tools')
+        self.assertEqual(final['agents_left'], 0)
+        self.assertTrue(final['insufficient'])
+        self.assertEqual(list(final['director_checkpoints']), list(paper_team.DIRECTORS))
+        self.assertEqual(final['next_agents'], ['style', 'evidence', 'figure_scout'])
+        writing = self.study / 'paper/writing.md'
+        writing.write_text('revised')
+        self.assertEqual(invoke()['next_agents'], ['director_plan'])
+        self.assertEqual(invoke()['director_checkpoints'], first['director_checkpoints'])
+        writing.write_text('WRITING_CARD')
+        # A valid single-stage director produced before the upgrade still counts.
+        old = final['last']
+        old['input'] = paper_team.input_key(paper_team.source_id(self.study.resolve()), {})
+        state['history'] = [old]
+        path.write_text(json.dumps(state))
+        self.assertEqual(invoke()['next_agents'], final['next_agents'])
+        self.assertEqual(model_file.read_bytes(), saved)
 
     def test_paper_team(self):
         review, store = self.prepare_paper()
@@ -343,7 +389,7 @@ class Handoff(unittest.TestCase):
         review.pop('review_file')
         review.pop('response')
         self.assertTrue(self.cli('readiness', store('review', review))['empirical'])
-        self.assertEqual(invoke('--advice-only')['next_agents'], ['director'])
+        self.assertEqual(invoke('--advice-only')['next_agents'], ['director_check'])
         waiting = invoke('--trust-tools')
         gallery = waiting['figures']['gallery']
         self.assertTrue(waiting['figures']['waiting'])
@@ -366,21 +412,21 @@ class Handoff(unittest.TestCase):
             figures.collect(root, entry)
         self.assertIn('已交付文件变化', invoke(fail=True))
         (refs / '01.png').write_bytes(original_png)
-        self.assertEqual(invoke('--trust-tools')['agents_left'], 16)
+        self.assertEqual(invoke('--trust-tools')['agents_left'], 14)
         for code, ids in [('old', ['2']), (gallery, ['2', '2']), (gallery, ['11']),
                           (gallery, ['1', '2', '3'])]:
             invoke('--gallery', code, *ids, fail=True, action='select-figures')
         invoke('--gallery', gallery, '7', action='select-figures')
         selected = invoke('--gallery', gallery, '7', '2', action='select-figures')
         self.assertEqual(selected['next_agents'], ['figure_brief'])
-        self.assertEqual(selected['agents_left'], 16)
+        self.assertEqual(selected['agents_left'], 14)
         self.assertEqual(invoke('--trust-tools', '--steps', '1')['next_agents'], ['figure_artist'])
         self.assertEqual(invoke('--gallery', gallery, '2', action='select-figures')['next_agents'],
                          ['figure_brief'])
         invoke('--gallery', gallery, '7', '2', action='select-figures')
         invoke('--trust-tools', short=True, fail=True)
         self.assertEqual(invoke()['next_agents'], ['cross_review'])
-        self.assertEqual(invoke('--advice-only')['agents_left'], 10)
+        self.assertEqual(invoke('--advice-only')['agents_left'], 8)
         result = invoke('--trust-tools', '--steps', '3')
         self.assertEqual(result['next_agents'], ['finalizer'])
         edition = self.study / result['edition']
@@ -391,7 +437,7 @@ class Handoff(unittest.TestCase):
         self.assertIn('已交付文件变化', invoke(fail=True))
         (edition / 'paper.md').write_bytes(original)
         (self.study / 'claims.md').write_text('changed')
-        self.assertEqual(invoke()['next_agents'], ['director'])
+        self.assertEqual(invoke()['next_agents'], ['director_check'])
         (self.study / 'claims.md').write_text('PRIVATE_CLAIMS')
         final = invoke('--trust-tools')
         self.assertEqual(final['workflow']['result'], 'submission')

@@ -8,12 +8,18 @@ from . import figures
 from .core import ROOT, check, digest, encode, write
 
 REVIEWS = ('technical', 'cross_review', 'numbers')
-BATCHES = (('director',), ('style', 'evidence', figures.SCOUT),
-           (figures.BRIEF,), (figures.ARTIST,), ('writer',), REVIEWS,
-           ('revision',), ('typesetter',))
+DIRECTORS = {
+    'director_check': ('证据核验', '反例与缺口'),
+    'director_plan': ('写作规划', '来源与限制'),
+    'director': ('逐节修改清单', '验收条件与未决问题'),
+}
+BATCHES = (('director_check',), ('director_plan',), ('director',),
+           ('style', 'evidence', figures.SCOUT), (figures.BRIEF,),
+           (figures.ARTIST,), ('writer',), REVIEWS, ('revision',), ('typesetter',))
 ROLES = {r for group in BATCHES for r in group}
 GPT = {'evidence', 'cross_review', 'numbers', 'typesetter', figures.ARTIST}
-TOOLS = {'director', 'typesetter', figures.SCOUT, figures.ARTIST}
+TOOLS = {'director_check', 'director_plan', 'typesetter', figures.SCOUT, figures.ARTIST}
+EVIDENCE = ('claims.md', 'report.md')
 SOURCES = ('claims.md', 'paper/writing.md', 'paper/sources.md', 'report.md')
 SEPARATOR = '\n---RESPONSE---\n'
 
@@ -34,9 +40,16 @@ def read(base, name):
     return text
 
 
-def source_id(base):
-    data = {name: read(base, name) for name in SOURCES}
+def source_id(base, names=SOURCES):
+    data = {name: read(base, name) for name in names}
     return digest(encode(data).encode())
+
+
+def input_key(source, done, selection=None):
+    inputs = [source, [e['file'] for e in done.values()]]
+    if selection is not None:
+        inputs.append(selection)
+    return digest(encode(inputs).encode())
 
 
 def edition(revision):
@@ -59,17 +72,27 @@ def plan(base, state, seq):
     rows = [e for e in state['history'] if e['seq'] == seq and e['status'] == 'ok'
             and e['role'] in ROLES]
     if not rows:
-        return ['director'], done, None
-    source = source_id(base)
-    for group in BATCHES:
+        return ['director_check'], done, None
+    # A failed planning attempt may have left incomplete cards. They aren't dependencies
+    # of the evidence check, and cannot be reused until planning has actually succeeded.
+    has_cards = any(e['role'] in ('director_plan', 'director') for e in rows)
+    source = source_id(base) if has_cards and all((base / p).exists() for p in SOURCES) else None
+    # A complete pre-split director has the old key. Keep its gallery and all later versions valid.
+    legacy = source and any(e['role'] == 'director' and e['input'] == input_key(source, {}) for e in rows)
+    groups = BATCHES[2:] if legacy else BATCHES
+    for group in groups:
         missing = []
-        inputs = [source, [e['file'] for e in done.values()]]
+        selected = None
         if figures.SCOUT in done:
             selected = figures.choice(state, done)
             if not selected:
                 return [], done, None  # Human decision, never an agent task.
-            inputs.append(selected)
-        key = digest(encode(inputs).encode())
+        if group == ('director_check',):
+            if not all((base / p).exists() for p in EVIDENCE):
+                return ['director_check'], done, None
+            key = input_key(source_id(base, EVIDENCE), done)
+        else:
+            key = input_key(source, done, selected)
         for role in group:
             entry = next((e for e in reversed(rows) if e['role'] == role
                           and e['input'] == key), None)
@@ -91,24 +114,29 @@ def prompt(base, state, flow, role, done):
         prefix += ('本轮是历史稿件增量优化，不重做实验。paper/main.tex、原 PDF、参考文献、原图、'
                    '附加实验与既往轮次只读；不运行稿件代码。除会议指南和公开文献检索外不联网，'
                    '不读取凭据或其他课题，不安装软件。方案与核查用中文。\n')
+    if role in DIRECTORS:
+        first, second = DIRECTORS[role]
+        prefix += f'''你是 Gemini 写作总编。本次只完成一个检查点，不做其他阶段，不操作交接、decide、readiness 或实验。
+只返回两个二级标题“## {first}”“## {second}”，按顺序各附正文。完整交付末尾独占一行 <!-- END-DIRECTOR -->。
+缺证明确标注，不虚构。任务未完成时说明阻塞，不输出结束标记。\n'''
     if role in TOOLS or role == 'finalizer':
         prefix += f'''只处理课题 {base.name}（{base}），先运行 python3 ar.py {base.name} status，
 确认 review、序号 {flow['seq']}、empirical=true。不符立即停止。读 docs/writing.md。
 仅写指定材料，不修改仓库、预算、冻结文件或 commander，不启动代理，不付费，不外发资料或提交论文。
 '''
-        if role == 'director':
+        if role == 'director_check':
             if 'adopted' in state:
-                prefix += f'''先完整读 paper/main.tex（分段读至结尾）、参考文献、{flow['evidence_folder']} 的证据与已有修订记录。
-区分正式运行与稿件附加实验，查对应原始结果和反例。用 python3 ar.py {base.name} report 刷新自动清单。
-按 docs/writing.md 核验目标会议当届要求、范文全文和 12 项实验清单。只允许通用公开查询词，缺口明确标注。
-在最终回复交付分优先级的逐节优化方案（原文位置、保留/修改、依据、验收条件），不改原稿。
-为下一批保留篇幅，claims.md 尽量在 20KB 内，writing.md 与 sources.md 合计 40KB 内，必须完整保留证据定位。
-'''
-            return prefix + '''你是 Gemini 写作总编。不得执行任何交接、decide 或 readiness 变更。
-只做写作准备：按主线 C 核对全文来源与主张，重算 report。若没有 claims.md 则建立，已有证据文件不得覆盖。
-维护 paper/writing.md 和 paper/sources.md（主张补充、可核实的文献依据及来源编号、任务和实现细节、图表内容与图注、必要推导、
-已有稿件的有效内容；勿复制范文或私密数据）。保留历次修改要求，写作卡列明语言、章节提纲、主范文与论证结构。
-返回统一叙事方案和未决问题。材料不足时说明原因，不虚构。'''
+                prefix += f'''完整读 paper/main.tex、参考文献、{flow['evidence_folder']} 的证据与既往修订记录。
+区分正式运行与稿件附加实验，核对原始结果和反例。\n'''
+            return prefix + f'''第一步：只做证据核验。用 python3 ar.py {base.name} report > /dev/null 刷新清单，检查退出状态。
+按主线 C 和 12 项实验清单核对主张、来源、运行、分母与反例。若无 claims.md 则建立，已有证据文件不得覆盖。
+回复给出可定位的主张与证据、适用边界和缺口，供下一步复用。不改写作卡、来源表或原稿，不做写作规划。'''
+        if role == 'director_plan':
+            return prefix + f'''第二步：只做写作规划。先读 commander/{done['director_check']['file']} 的核验结果。
+无需重新遍历运行或重算报告，claims.md、report.md 只读。核验目标会议当届要求和范文全文，只允许通用公开查询词。
+仅维护 paper/writing.md 与 paper/sources.md，保留历次修改要求，列明语言、模板、主范文、论证结构、12 项核查、
+主张来源编号、方法实现、图表内容与必要推导。不复制范文或私密数据。两文件合计尽量在 40KB 内，保留证据定位。
+回复给出叙事主线、章节提纲及来源限制。不改原稿，不做逐节修改清单。'''
         folder = edition(done['revision'])
         if role == 'typesetter':
             return prefix + f'''你是 GPT 排版工程师，不做研究决定，不操作账本。仅在 {folder}/ 内工作。
@@ -129,7 +157,14 @@ response 概括逐条处理并指向 {folder}/response.md。登记 decide 投稿
         return read(base, 'commander/' + done[name]['file'])
 
     inputs = {}
-    if role in ('technical', 'cross_review'):
+    if role == 'director':
+        instruction = ('第三步：只汇总修改清单，不重做核验或改稿。根据两份检查点和写作卡，逐节给出'
+                       '优先级、位置、保留或修改、依据、可检查的验收条件和未决问题。')
+        inputs = {r: output(r) for r in ('director_check', 'director_plan')}
+        inputs['writing'] = read(base, 'paper/writing.md')
+        if 'adopted' in state:
+            inputs['original_tex'] = read(base, 'paper/main.tex')
+    elif role in ('technical', 'cross_review'):
         focus = ('技术正确性、机制、强对照和可复现性' if role == 'technical' else
                  '跨模型反方审查：故事、逻辑、知识增量、可辩护性及读者困惑')
         instruction = (ROOT / 'docs/referee.md').read_text(encoding='utf-8')
@@ -177,8 +212,21 @@ response 概括逐条处理并指向 {folder}/response.md。登记 decide 投稿
 
 def record(base, entry, text, done):
     role = entry['role']
-    if role == 'director':
-        entry['input'] = digest(encode([source_id(base), []]).encode())
+    if role in DIRECTORS:
+        body, marker, tail = text.rstrip().rpartition('\n<!-- END-DIRECTOR -->')
+        parts = re.split(r'^## ([^\n]+)\n', body, flags=re.M)
+        check(marker and not tail and tuple(parts[1::2]) == DIRECTORS[role]
+              and all(s.strip() for s in parts[2::2]), f'{role} 检查点缺少完整章节或结束标记')
+        # Each tool-enabled step owns different source files. Bind to their post-write content.
+        if role == 'director_check':
+            entry['input'] = input_key(source_id(base, EVIDENCE), done)
+        else:
+            check(done['director_check']['input'] == input_key(source_id(base, EVIDENCE), {}),
+                  '总编核验后证据发生变化，停止交接')
+            key = input_key(source_id(base), done)
+            if role == 'director':
+                check(entry['input'] == key, '汇总期间材料发生变化，停止交接')
+            entry['input'] = key
     if role == figures.SCOUT:
         entry['outputs'] = figures.collect(base, entry)
     if role == figures.BRIEF:

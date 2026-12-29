@@ -35,6 +35,27 @@ text = sys.stdin.read()
 assert '教学' not in args
 base = Path(os.environ['AR_HOME']) / 'relay'
 mode = os.environ.get('FAKE_MODE')
+if mode in ('retry-error', 'retry-ok', 'stderr-error', 'length'):
+    private = 'NOT_FOR_LOG Bearer secret-token https://private.invalid'
+    if mode == 'stderr-error':
+        print('503 service unavailable ' + private, file=sys.stderr)
+        sys.exit(1)
+    if mode == 'length':
+        answer(private, 'length')
+        sys.exit()
+    send('tool_execution_end', toolName='edit', isError=True,
+         result=dict(content=[dict(type='text', text='Could not find oldText ' + private)]))
+    for _ in range(3):
+        send('auto_retry_start', errorMessage='HTTP 429 ' + private)
+        send('turn_start')
+    if mode == 'retry-ok':
+        answer('OK')
+        send('auto_retry_end', success=True)
+    else:
+        send('message_end', message=dict(role='assistant', stopReason='error',
+             errorMessage='context_length_exceeded ' + private))
+        send('auto_retry_end', success=False, finalError=private)
+    sys.exit()
 if mode in ('timeout', 'events', 'abort', 'active'):
     send('session', id='NOT_FOR_LOG')
     send('turn_start')
@@ -144,6 +165,27 @@ class CommanderTests(unittest.TestCase):
         self.assertTrue(request['models'][0].endswith('carbon'))
         self.assertIn('变更', self.cli('task', *args, '--send', request['request'], fail=True))
         self.cli('task', *args, '--gemini', 'carbon', '--send', request['request'])
+
+    def test_redacted_provider_diagnostics(self):
+        self.cli('start')
+        for mode, reason in [('retry-error', '上下文超限'), ('stderr-error', '服务端异常'),
+                             ('length', '输出长度超限')]:
+            stderr = self.resume('--steps', '1', mode=mode, fail=True)
+            report = self.cli('report')
+            last = report['last']
+            self.assertIn(reason, last['error'])
+            self.assertIn(reason, self.cli('brief'))
+            log = (self.folder / last['events']).read_text()
+            if mode == 'retry-error':
+                self.assertIn('请求限流', log)
+                self.assertIn('编辑内容未匹配或不唯一', log)
+                self.assertEqual(report['diagnostics'][last['file']]['retries'], 3)
+            for secret in ('NOT_FOR_LOG', 'secret-token', 'private.invalid'):
+                self.assertNotIn(secret, log + stderr + json.dumps(report))
+        ok = self.resume('--steps', '1', mode='retry-ok')
+        self.assertFalse(ok['diagnostics'])
+        self.assertEqual(ok['last']['status'], 'ok')
+        self.assertEqual(ok['agents_left'], 8)
 
     def test_events_and_idle_timeout(self):
         self.cli('start')

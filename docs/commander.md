@@ -12,7 +12,7 @@ python3 commander.py brief trial01 --save          # 仅受管课题，另存三
 python3 commander.py preferences trial01 --mode supervised --note '优先 CPU；用中文汇报'
 ```
 
-`brief` 也可只读查看原有课题，不接管、不重新生成实验报告。已登记决定、证据边界和 gaps 来自本课题；未登记时不猜测。`--save` 及有实际派发且正常返回的 `--trust-tools` 主线运行会在 `commander/` 刷新 `context.md`、`milestones.md`、`pending_questions.md`。这是时点索引，不是独立事实源；重新进入会话仍要查实时状态。`preferences --note` 整体替换 `user_preferences.md`，空串清空，最多 6000 字节。偏好仅附给后续 planner、lead、director，不覆盖冻结条件，不向专项任务隐式发送，不授予调用权限。
+`brief` 也可只读查看原有课题，不接管、不重新生成实验报告。已登记决定、证据边界和 gaps 来自本课题；未登记时不猜测。`--save` 及有实际派发且正常返回的 `--trust-tools` 主线运行会在 `commander/` 刷新 `context.md`、`milestones.md`、`pending_questions.md`。这是时点索引，不是独立事实源；重新进入会话仍要查实时状态。`preferences --note` 整体替换 `user_preferences.md`，空串清空，最多 6000 字节。偏好仅附给后续 planner、lead、总编的三个步骤，不覆盖冻结条件，不向专项任务隐式发送，不授予调用权限。
 
 `start`、`adopt` 的 `--mode` 设长期节奏，`preferences --mode` 可调整，`resume --mode` 只覆盖本次（`applied_mode`）。这与研究分工 `workflow.mode` 不同，三种节奏都保留原角色和审批：
 
@@ -45,10 +45,10 @@ python3 commander.py task trial01 --role technical-reviewer --model both \
 
 ```sh
 python3 ar.py trial01 status
-python3 commander.py adopt trial01 --target '目标会议及年份' --goal submission --max-agents 13
+python3 commander.py adopt trial01 --target '目标会议及年份' --goal submission --max-agents 15
 python3 commander.py status trial01
-# 核实材料、进程、预算和外发授权后，前两批共 4 个启动名额：
-python3 commander.py resume trial01 --trust-tools --steps 2 --timeout 1800
+# 核实材料、进程、预算和外发授权后，前四批共 6 个启动名额：
+python3 commander.py resume trial01 --trust-tools --steps 4 --timeout 1800
 ```
 
 `adopt` 只接受无 Commander 目录的协作课题，要求已按 `paper` 阶段 `empirical` 结题、当前实证及对标仍有效、无未结算任务、末轮三份交接摘要匹配、有 `paper/main.tex`。先备份整个课题，不得同时手工推进。不会初始化、消耗实验额度或启动模型。它在原账本追加一条 `adopt`，新建下一轮的 `review/`，以 `evidence_folder` 引用旧交付，不生成新的实验或覆盖旧轮。`adopted_from` 保留原结题状态，`commander/original/` 备份原稿、已有 PDF、文献表、写作卡和清单等，不是全库备份。现有团队版本目录会阻止接管。
@@ -85,27 +85,31 @@ GPT 指 `openai/gpt-6.3-astra`。Gemini 默认 `google-ai-ultra/gemini-4-neon`�
 
 `--goal` 取 pilot、mechanism、empirical、submission（默认）。执行前若发布阶段超过目标则停派；研究是否达标仍按 [协作协议](collaboration.md) 和 [证据标准](quality.md) 判断。可提前停止；finished 不等于有论文，submission 不代表已提交或被录用。
 
-## 论文团队：九批工作，中间由用户选图
+## 论文团队：十一批工作，中间由用户选图
 
 目标为 `submission`、阶段 `review` 且 `readiness.empirical=true` 时自动进入。研究复评员更新实证后留在 review，后续按下表派发。与普通的 6000 字符顾问摘要不同，论文团队要发出完整材料；即使无工具的论文角色也不在 `--advice-only` 授权内。`--trust-tools` 会让两个供应商处理稿件及分配的研究材料，请先确认可外发。独立进程不共享会话。手动模式和其他研究目标不自动启动此流程。
 
 | 批次 | 角色与模型 | 输入和交付 |
 |---|---|---|
-| 1 | director · Gemini | 核对证据，准备 `claims.md`、`paper/writing.md`、`paper/sources.md` 和 `report.md`。写作卡明确语言、模板、范文和主线。 |
-| 2 | style · Gemini / evidence · GPT / figure_scout · Gemini | 并行准备写法、证据映射和 10 张相似框架原图。**停止派发，等用户选图。** |
-| 3 | figure_brief · Gemini | 读用户指定的 1–2 张图及本文依据，整理绘图单。不代用户选图。 |
-| 4 | figure_artist · GPT | 根据绘图单和相同顺序的参考图，画原创 `method.svg` 和高清 `method.png`。 |
-| 5 | writer · Gemini | 统一主笔写完整 Markdown，引用并解读方法图。 |
-| 6 | technical · Gemini / cross_review · GPT / numbers · GPT | 初稿和新图并行交给两位[九维审稿人](referee.md)，互不看意见。独立核数员另读初稿、claims 和报告，不代替 audit。 |
-| 7 | revision · Gemini | 读原稿、方法图、两份评审及核数意见，统一修订和逐条回应。 |
-| 8 | typesetter · GPT | 本版目录内排版，`main.tex` 引用 `method.png`；有编译器且安全才尝试编译。 |
-| 9 | finalizer · Gemini | 核实主张、图文、原始结果、版本和回应，按实补实验、重写、停止或结题。 |
+| 1 | director_check · Gemini | 核对原始证据、主张和反例，刷新 `report.md`，必要时建立 `claims.md`。 |
+| 2 | director_plan · Gemini | 读取核验结果，不重跑核验。维护 `paper/writing.md`、`paper/sources.md`，明确语言、模板、范文和主线。 |
+| 3 | director · Gemini | 无工具。根据两份检查点、写作卡及接管的原 TeX，逐节列优先级、修改依据、验收条件与未决问题。 |
+| 4 | style · Gemini / evidence · GPT / figure_scout · Gemini | 并行准备写法、证据映射和 10 张相似框架原图。**停止派发，等用户选图。** |
+| 5 | figure_brief · Gemini | 读用户指定的 1–2 张图及本文依据，整理绘图单。不代用户选图。 |
+| 6 | figure_artist · GPT | 根据绘图单和相同顺序的参考图，画原创 `method.svg` 和高清 `method.png`。 |
+| 7 | writer · Gemini | 统一主笔写完整 Markdown，引用并解读方法图。 |
+| 8 | technical · Gemini / cross_review · GPT / numbers · GPT | 初稿和新图并行交给两位[九维审稿人](referee.md)，互不看意见。独立核数员另读初稿、claims 和报告，不代替 audit。 |
+| 9 | revision · Gemini | 读原稿、方法图、两份评审及核数意见，统一修订和逐条回应。 |
+| 10 | typesetter · GPT | 本版目录内排版，`main.tex` 引用 `method.png`；有编译器且安全才尝试编译。 |
+| 11 | finalizer · Gemini | 核实主张、图文、原始结果、版本和回应，按实补实验、重写、停止或结题。 |
 
-额外预留至少 13 个启动名额，选图前 4 个、选图后 9 个。第 1、2（仅调研员）、4、8、9 批开放本机工具。无工具提示超过 180000 字节时不截断，停止派发。图片用 Pi `@文件` 附件；授权前确认可向两个模型提供所选原图和研究材料。程序检查格式、文件摘要、候选数与重复项，不自动判断来源真伪、许可或图意正确性。
+总编三步各占一批、一个启动名额。每步在 `commander/编号-角色.md` 独立交付；检查章节、结束标记和文件摘要，不代表学术结论正确。`status.director_checkpoints` 列当前轮可复用成果。失败或中断时停止，核查后经授权 `resume` 从缺项继续，不把半成品算作完成。更改写作卡或来源表从规划重做，证据文件变化从核验重做。已交付的检查点本身被改动则停止。旧版已通过且材料仍匹配的单步总编和后续版本继续有效。
+
+完整新流程至少预留 15 个启动名额，选图前 6 个、选图后 9 个。相较旧流程增加 2 个；不自动提高已有上限，`adopt` 默认 13 个不足以完成全部新流程。第 1、2、4（仅调研员）、6、10、11 批开放本机工具。无工具提示超过 180000 字节时不截断，停止派发。图片用 Pi `@文件` 附件；授权前确认可向两个模型提供所选原图和研究材料。程序检查格式、文件摘要、候选数与重复项，不自动判断来源真伪、许可或图意正确性。
 
 ### 人工选图
 
-第 2 批后 `python3 commander.py status trial01` 显示 `figures.waiting=true`、`figures.page` 和图库编号。打开本地选图页，点击放大，按顺序选主参考和可选辅助参考。告诉助手图号，或复制页面底部生成的命令在仓库根目录执行。页面不自动提交，反复 resume 也不会代选。
+第 4 批后 `python3 commander.py status trial01` 显示 `figures.waiting=true`、`figures.page` 和图库编号。打开本地选图页，点击放大，按顺序选主参考和可选辅助参考。告诉助手图号，或复制页面底部生成的命令在仓库根目录执行。页面不自动提交，反复 resume 也不会代选。
 
 ```sh
 # 示例，图库编号由页面给出。不需要额外 API 或网页服务器。
@@ -134,6 +138,7 @@ python3 commander.py brief trial01
 
 - 默认每 30 秒在标准错误打印每位代理的 PID、阶段、已用时间、无事件时间、工具次数和文本输出量。`--heartbeat 60` 可调整间隔。`status.live` 是运行中各角色最近一次记录，不是进程存活证明。看 `progress.at` 判断记录是否过时。正常结束时 `live` 为空；历史见 `report`。
 - `commander/编号.events.jsonl` 在收到工具开始、结束、模型重试和心跳时刷新，可用 `tail -f` 跟踪。默认只记时间、工具名、成功与否、输出量等，不记提示、参数、思考内容或工具原文。最终交付只取正常完成的最后一条助手回答。仅在确认可保存工具文本时加 `--log-tool-output`，每次工具结束附前 2000 字符到本地事件日志（权限 0600），可能包含敏感数据，不进入 `status`，不要公开。日志不是实验凭证。
+- 失败时查 `status.diagnostics`、`report` 和事件日志。Pi 返回错误、自动重试和退出时，只保留预设类别（如请求限流、上下文超限、权限、网络、服务端异常）、内部重试次数和退出状态，不保存原始服务错误或标准错误。无法识别则标明未知；分类基于错误信号，并非根因证明。内部重试不等于 Commander 重派，不另扣启动名额。旧日志缺少的诊断不能追溯恢复。
 - 连续 300 秒无 Pi 事件会提醒，默认不因静默取消。明确需要时可加 `--idle-timeout 600`，连续 600 秒无事件就终止该代理，记失败，不自动重试。心跳不重置无活动时间；有事件也不延长 `--timeout`。长计算、服务端等待可能没有事件，静默不等于死锁。
 - `Ctrl+C`、`SIGTERM`、`SIGHUP` 中断当前派发时，终止尚在运行的代理进程组，记录 `interrupted`，不退额度。每位代理另有独立监护进程；即使 Commander 被强杀，监护进程也会在发现父进程退出后清理对应进程组。强杀可能来不及更新账本；监护进程也被强杀或任务自行脱离进程组时不能保证清理。仍需先核查进程、日志和实验，再按下方流程恢复。希望当前批正常做完请用 `pause`。
 

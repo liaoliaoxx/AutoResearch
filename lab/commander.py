@@ -208,10 +208,12 @@ def dispatch(folder, state, status, roles, args, done, key):
         else:
             text = prompt(folder, status, state, role)
         text = f'Commander 子进程，当前角色 {role}，不是 Pi 主控。不得代管、嵌套派发或追加授权。\n' + text
-        if role in ('planner', 'lead', 'director'):
+        if role in ('planner', 'lead') or role in paper_team.DIRECTORS:
             note = briefing.preferences(folder)
             if note:
                 text += '\n用户偏好（仅供参考，不改变权限、预算和冻结条件）：' + encode(note)
+        if role == 'director':
+            check(len(text.encode()) <= 180_000, '总编清单上下文过大；请精简写作材料，不截断')
         images = figures.images(folder.parent, state, role, done)
         if role in paper_team.ROLES:
             entry['input'] = key
@@ -257,6 +259,9 @@ def launch(folder, state, jobs, args, destination, done):
             e = jobs[i - batch][0]
             if isinstance(item, dict):
                 e['progress'] = {k: v for k, v in item.items() if k != 'preview'}
+                if item['event'] in ('auto_retry_start', 'diagnostic', 'failure'):
+                    print(f"{e['role']} {item['event']}：{item['reason']}，Pi 内部重试 {item['retries']} 次",
+                          file=sys.stderr, flush=True)
                 if item['event'] in ('started', 'heartbeat', 'idle_warning'):
                     print(f"{e['role']} {e['model']} PID={item['pid']} {item['event']} "
                           f"{item['stage']} 已用 {item['elapsed_s']}s 无事件 {item['idle_s']}s "
@@ -374,7 +379,7 @@ def run(args, folder):
                 valid = after.get('phase') in NEXT[flow['phase']] and after['round'] == expected
                 if after == flow and paper_team.active(updated, state):
                     valid = roles == ['lead'] or (roles == ['finalizer'] and
-                            pending(folder, updated, state)[0] == ['director'])
+                            any(r in paper_team.DIRECTORS for r in pending(folder, updated, state)[0]))
                 state['history'][-1]['handoff'] = valid
                 save(folder, state)
                 check(valid, '未完成预期交接，检查 report 与代理摘要后再恢复')
@@ -431,6 +436,12 @@ def summary(name, folder, detailed, *, status=None):
                   failed_batch=[e['role'] for e in history if last_batch and e.get('batch') == last_batch
                                 and (e['status'] in ('failed', 'interrupted') or e.get('handoff') is False)],
                   last_task=next((e['task'] for e in reversed(history) if 'task' in e), None))
+    result['diagnostics'] = {
+        e['file']: {k: e['progress'][k] for k in ('reason', 'retries')}
+        for e in history if last_batch and e.get('batch') == last_batch
+        and e.get('progress', {}).get('event') == 'failure'}
+    if paper_team.active(status, state):
+        result['director_checkpoints'] = {r: done[r]['file'] for r in paper_team.DIRECTORS if r in done}
     if 'adopted' in state:
         result['adopted_from'] = state['adopted']['source']
     if figures.SCOUT in done:

@@ -43,6 +43,8 @@ def questions(status, info):
     failed = info.get('failed_batch', [])
     if failed:
         items.append('先核对最近一批的失败或未交接记录：' + '、'.join(failed))
+        for role, detail in info.get('diagnostics', {}).items():
+            items.append(f"{role}：{detail['reason']}，Pi 内部重试 {detail['retries']} 次。")
     if status['workflow'].get('phase') == 'finished':
         items.append('课题已结束，不自动重启。')
     return items
@@ -79,6 +81,7 @@ def render(name, folder, info, persist=False, *, status=None):
     for key in ('folder', 'evidence_folder'):
         if flow.get(key):
             paths.append(flow[key])
+    paths.extend('commander/' + name for name in info.get('director_checkpoints', {}).values())
     if info.get('edition'):
         paths.append(info['edition'])
     paths.extend('runs/' + j['id'] for j in status['jobs'][-5:] if j['kind'] == 'runs')

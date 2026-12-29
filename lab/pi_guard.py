@@ -17,10 +17,10 @@ def main():
     signal.signal(signal.SIGTERM, stop)
     if stopping or os.getppid() != owner:
         return 1
-    # Only the PID goes to the controller's diagnostic pipe, never Pi diagnostics.
-    proc = subprocess.Popen(sys.argv[2:], start_new_session=True, stderr=subprocess.DEVNULL)
+    # Commander drains stderr privately; only allowlisted categories may leave it.
+    proc = subprocess.Popen(sys.argv[2:], start_new_session=True)
     try:
-        print(proc.pid, file=sys.stderr, flush=True)
+        os.write(2, f'\nAR_PI_PID={proc.pid}\n'.encode('ascii'))
         os.close(0)
         os.close(1)
         while not stopping and os.getppid() == owner:

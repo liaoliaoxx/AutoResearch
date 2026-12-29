@@ -51,12 +51,25 @@ elif '方法图绘制员' in text:
     (directory / 'method.png').write_bytes(png(20))
     print('Drawn')
 elif '你是 Gemini 写作总编' in text:
-    assert tools and model.endswith('neon')
-    (base / 'claims.md').write_text('PRIVATE_CLAIMS')
-    (base / 'paper/writing.md').write_text('WRITING_CARD')
-    (base / 'paper/sources.md').write_text('SOURCES')
-    (base / 'report.md').write_text('DATA')
-    print('DIRECTOR_ONLY')
+    assert model.endswith('neon')
+    if '第一步：只做证据核验' in text:
+        assert tools
+        (base / 'claims.md').write_text('PRIVATE_CLAIMS')
+        (base / 'report.md').write_text('DATA')
+        print('## 证据核验\nCHECKED\n## 反例与缺口\nLIMITS')
+    elif '第二步：只做写作规划' in text:
+        assert tools
+        check_file = next(e['file'] for e in state['history'] if e['role'] == 'director_check')
+        assert check_file in text
+        (base / 'paper/writing.md').write_text('WRITING_CARD')
+        (base / 'paper/sources.md').write_text('SOURCES')
+        print('## 写作规划\nOUTLINE\n## 来源与限制\nNOTES')
+    else:
+        assert not tools and '第三步：只汇总修改清单' in text
+        assert all(label in text for label in ('CHECKED', 'OUTLINE', 'WRITING_CARD'))
+        print('## 逐节修改清单\nDIRECTOR_ONLY\n## 验收条件与未决问题\nVERIFY')
+    if not os.getenv('SHORT'):
+        print('<!-- END-DIRECTOR -->')
 elif '根据范文卡' in text:
     assert not tools and model.endswith('neon') and 'WRITING_CARD' in text
     print('STYLE')
